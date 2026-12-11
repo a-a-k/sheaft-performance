@@ -1,0 +1,60 @@
+name: Publish experiment records
+on:
+  workflow_run:
+    workflows: ['Ninevskiy reproduction', 'First series', 'WordPress external validation']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Completed experiment run on main
+        required: true
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+    steps:
+      - name: Publish the original Actions ZIP files, SHA-256 sums and provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" > run.json
+          jq -e --arg repo "$GH_REPO" '
+            .head_repository.full_name == $repo and .head_branch == "main" and .status == "completed"
+            and (.event == "workflow_dispatch" or .event == "push")
+            and (.path == ".github/workflows/ninevskiy.yml" or .path == ".github/workflows/series.yml" or .path == ".github/workflows/stand.yml")
+          ' run.json >/dev/null
+          attempt=$(jq -r .run_attempt run.json)
+          sha=$(jq -r .head_sha run.json)
+          result=$(jq -r .conclusion run.json)
+          tag="run-$RUN_ID-attempt-$attempt"
+          if gh release view "$tag" --json isDraft --jq 'select(.isDraft == false)' | grep -q .; then
+            exit 0
+          fi
+          mkdir archives
+          gh api --paginate --slurp "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts?per_page=100" > artifact-pages.json
+          jq '[.[] | .artifacts[] | {id,name,size_in_bytes,expired,digest,created_at,updated_at}]' artifact-pages.json > artifacts.json
+          while IFS=$'\t' read -r id name; do
+            [[ "$id" =~ ^[0-9]+$ && "$name" =~ ^[A-Za-z0-9._-]+$ ]]
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "archives/$name.zip"
+          done < <(jq -r '.[] | select(.expired == false) | [.id,.name] | @tsv' artifacts.json)
+          shopt -s nullglob
+          files=(archives/*.zip)
+          if (( ${#files[@]} )); then (cd archives && sha256sum -- *.zip) > SHA256SUMS; else touch SHA256SUMS; fi
+          {
+            echo "GitHub Actions recorded **$result** for [run $RUN_ID](https://github.com/$GH_REPO/actions/runs/$RUN_ID), attempt $attempt."
+            echo
+            echo "Source commit [${sha:0:7}](https://github.com/$GH_REPO/commit/$sha). See run.json for provenance and SHA256SUMS for downloaded artifact checksums."
+          } > notes.md
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --draft --target "$sha" --title "$(jq -r .name run.json) · $RUN_ID ($result)" --notes-file notes.md
+          fi
+          gh release upload "$tag" --clobber run.json artifacts.json SHA256SUMS "${files[@]}"
+          gh release edit "$tag" --draft=false --latest=false
