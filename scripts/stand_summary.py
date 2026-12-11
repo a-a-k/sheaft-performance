@@ -1,10 +1,10 @@
 """Score locked forecasts against whole independent physical runs."""
+import argparse
 import collections
 import json
 import os
 from pathlib import Path
 import statistics
-import sys
 
 from series import precise
 from stand import sla, write_json
@@ -45,15 +45,41 @@ def distance(a, b):
     return [nearest, farthest]
 
 
-def summarize(folder):
+def check_schedule(obs, schedule, require_same_runner):
+    for field in ("scenario", "block", "pilot"):
+        if obs[field] != schedule[field]:
+            raise ValueError(f"observation and frozen forecast differ on {field}")
+    levels = [[d["rate"], d["duration_s"] + d["warm_s"], d["warm_s"]] for d in obs["data"]]
+    if levels != schedule["levels"]:
+        raise ValueError("observed load differs from the frozen forecast schedule")
+    ref = obs.get("capacity_reference")
+    if ref != schedule.get("capacity_reference"):
+        raise ValueError("observation and forecast have different pilot references")
+    if ref is None and not require_same_runner:
+        return None  # Before per-block calibration the archived workflow used a separate pilot job.
+    if (not ref or ref.get("same_runner") is not True or not ref.get("pilot_boot_id")
+            or ref["pilot_boot_id"] != ref.get("target_boot_id") or ref.get("pilot_capacity_rps", 0) <= 0):
+        raise ValueError("pilot, forecast and observation must share a verified VM boot and a positive capacity")
+    if obs["scenario"] != "boundary" and levels[0][0] != ref["pilot_capacity_rps"] * float(obs["scenario"]):
+        raise ValueError("frozen rate differs from the specified fraction of local pilot capacity")
+    return ref
+
+
+def summarize(folder, require_same_runner=False):
     details, comparisons, curves = [], [], []
     decisions = collections.Counter()
+    references, cells = {}, set()
     for file in sorted(folder.glob("external-*/observation.json")):
         obs = json.loads(file.read_text())
         scenario, bid = obs["scenario"], obs["block"]
-        source = folder/f"forecasts-{scenario}-{bid}"/"raw.jsonl"
+        forecast_dir = folder/f"forecasts-{scenario}-{bid}"
+        ref = check_schedule(obs, json.loads((forecast_dir/"schedule.json").read_text()), require_same_runner)
+        if (scenario, bid) in cells or (bid in references and ref != references[bid]):
+            raise ValueError(f"duplicate scenario or conflicting local calibration in block {bid}")
+        cells.add((scenario, bid))
+        references[bid] = ref
         groups = collections.defaultdict(list)
-        for line in source.read_text().splitlines():
+        for line in (forecast_dir/"raw.jsonl").read_text().splitlines():
             r = json.loads(line)
             c = r["config"]
             groups[c["rate"], (c["mode"], c["delta_us"], c["bin_us"])].append(r)
@@ -99,16 +125,26 @@ def summarize(folder):
                 a, b = boundary(observed_curve), boundary(rows)
                 curves.append(dict(block=bid, method=method, observed=a, forecast=b, relative_error=distance(a,b),
                     idle_before_all=all(row["idle_before"] for row in obs["data"][1:])))
-    if len({(r["scenario"],r["block"]) for r in details}) != 28:
+    required = {(scenario, bid) for scenario in ("0.50","0.95","1.10","boundary") for bid in range(1,8)}
+    if {(r["scenario"], r["block"]) for r in details} != required:
         raise ValueError("missing one or more of the required independent blocks")
+    if all(ref is None for ref in references.values()):
+        capacity_scope = "All targets used the capacity of a separate pilot VM. Target VM capacities were unmeasured."
+    else:
+        if any(ref is None for ref in references.values()):
+            raise ValueError("archive and same-VM blocks require separate reports")
+        if len({ref["pilot_boot_id"] for ref in references.values()}) != len(references):
+            raise ValueError("independent blocks share a VM boot")
+        capacity_scope = "Each block used capacity measured on its own VM before all four forecasts and control runs."
     out=Path("summary")
     out.mkdir(exist_ok=True)
     write_json(out/"external.json", dict(program="cmd/flow", candidate="local cohort/event solver with graph routing",
-        metrics=METRICS, all_cells=details, primary=comparisons, brackets=curves,
+        metrics=METRICS, capacity_reference_scope=capacity_scope, block_capacity_references=references,
+        all_cells=details, primary=comparisons, brackets=curves,
         decision_counts=[dict(scenario=k[0], observed=k[1], predicted=k[2], n=v) for k,v in sorted(decisions.items())],
         overprovision_cost=None, overprovision_reason="single physical configuration"))
     lines=["# WordPress external validation", "", "Candidate: the local cmd/flow cohort/event solver with graph routing. "
-           "Primary cell at 0.95 C, 5 ms step, 10 ms age bins.",
+           "Primary cell at 0.95 C, 5 ms step, 10 ms age bins.", "", capacity_scope,
            "", "| Baseline | Median paired time ratio | Range for the median | Paired blocks within precision and accuracy |",
            "|---|---:|---|---:|"]
     for method in ("des","direct"):
@@ -127,4 +163,8 @@ def summarize(folder):
 
 
 if __name__ == "__main__":
-    summarize(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--same-runner", action="store_true", help="Require per-block VM provenance in every artifact")
+    args = parser.parse_args()
+    summarize(args.folder, args.same_runner)

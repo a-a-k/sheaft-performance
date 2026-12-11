@@ -5,7 +5,6 @@ import math
 import os
 import platform
 import random
-import resource
 import statistics
 import subprocess
 import time
@@ -84,6 +83,8 @@ def block(binary, out, params, factor, block_id, scale, wide, label):
 
 
 def setup(out, entrypoint="cmd/flow"):
+    import resource  # Only the Linux measurement process sets a memory limit.
+
     out.mkdir(parents=True, exist_ok=True)
     cpu = min(os.sched_getaffinity(0))
     os.sched_setaffinity(0, {cpu})

@@ -14,7 +14,7 @@ import threading
 import time
 import urllib.request
 
-OUT = Path("results")
+OUT = Path(os.environ.get("PERFQA_RESULTS", "results"))
 COMPOSE = ["docker", "compose", "-f", "stand/compose.yml"]
 PILOT_RATES = [5, 15, 30, 60, 120, 240]
 FACTORS = [0.50, 0.95, 1.10]
@@ -22,6 +22,17 @@ FACTORS = [0.50, 0.95, 1.10]
 
 def write_json(path, data):
     path.write_text(json.dumps(data, indent=2) + "\n")
+
+
+def runner_boot():
+    return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+
+def capacity_reference(cal):
+    pilot = cal.get("runner_boot_id")
+    current = runner_boot()
+    return dict(pilot_capacity_rps=cal["C"], pilot_boot_id=pilot, target_boot_id=current,
+                same_runner=(pilot == current if pilot else None))
 
 
 def percentile(values, q):
@@ -48,9 +59,9 @@ def monitor(stop, path, cpu_paths):
                                    for name, f in cpu_paths.items()}
                 with urllib.request.urlopen("http://127.0.0.1:18404/stats;csv", timeout=2) as body:
                     csv_text = body.read().decode().lstrip("# ")
-                point["servers"] = {row["svname"]: [int(row["qcur"]), int(row["scur"])]
-                                    for row in csv.DictReader(io.StringIO(csv_text)) if row["pxname"] == "web"
-                                    and row["svname"] in ("a", "b")}
+                web = {row["svname"]: row for row in csv.DictReader(io.StringIO(csv_text)) if row["pxname"] == "web"}
+                point["servers"] = {s: [int(web[s]["qcur"]), int(web[s]["scur"])] for s in ("a", "b")}
+                point["backend_queue"] = int(web["BACKEND"]["qcur"])
             except (OSError, ValueError, KeyError) as exc:
                 point["monitor_error"] = str(exc)
             stream.write(json.dumps(point) + "\n")
@@ -102,12 +113,15 @@ def load(rates, seconds, warm, gap, name):
             util = {s: (times[-1]["cpu_us"][s]-times[0]["cpu_us"][s])/span
                     for s in times[0]["cpu_us"]}
         qmax = max((sum(v[0] for v in p["servers"].values()) for p in times), default=None)
+        backend_max = max((p["backend_queue"] for p in times if "backend_queue" in p), default=None)
         before = [p for p in telemetry if "servers" in p and 0 <= begin-(p["unix_ms"]-origin_ms)*1000 <= 3_000_000]
-        clean = bool(before and before[-1]["servers"] and all(v == [0, 0] for v in before[-1]["servers"].values()))
+        clean = bool(before and before[-1].get("backend_queue") == 0 and before[-1]["servers"]
+                     and all(v == [0, 0] for v in before[-1]["servers"].values()))
         metrics.append(dict(rate=rate, offered=len(measured), ok=len(valid), success=len(valid)/len(measured),
             p95_us=percentile(valid, .95), goodput=window/(seconds-warm), completions=window,
             status_counts=dict(collections.Counter(r[3] for r in measured)), warm_s=warm,
-            duration_s=seconds-warm, cpu_cores=util, max_haproxy_queue=qmax, idle_before=clean,
+            duration_s=seconds-warm, cpu_cores=util, max_haproxy_queue=qmax,
+            max_haproxy_backend_queue=backend_max, idle_before=clean,
             starts_logged=len(rows), nominal_starts=round(rate*seconds),
             schedule_abs_p95_us=percentile([abs(t-(begin+i*1e6/rate)) for i,t in enumerate(ordered)], .95)))
     write_json(OUT / (name + ".json"), metrics)
@@ -151,11 +165,11 @@ def calibrate():
     stairs = [load(PILOT_RATES, 30, 5, 40, "stair-"+str(i)) for i in (1, 2)]
     paired = list(zip(*stairs))
     c = max(statistics.median(x["goodput"] for x in pair) for pair in paired)
-    busy = [any((x["max_haproxy_queue"] or 0) > 0 or
+    busy = [any((x["max_haproxy_queue"] or 0) > 0 or (x["max_haproxy_backend_queue"] or 0) > 0 or
             max((x["cpu_cores"].get(s, 0) for s in ("wp1", "wp2", "db")), default=0) >= .675
             for x in stair if x["rate"] >= c) for stair in stairs]
     saturated = all(busy) and all(s[-1]["goodput"] < .95*s[-1]["rate"] for s in stairs)
-    write_json(OUT/"calibration.json", dict(C=c, saturated=saturated,
+    write_json(OUT/"calibration.json", dict(C=c, saturated=saturated, runner_boot_id=runner_boot(),
         operation="HTTP GET /", profile_samples=len(samples), app=app, db=db,
         db_visits_per_operation=statistics.mean(r[2] for r in samples),
         grid=grid(stairs), factors=FACTORS, pilot_rates=PILOT_RATES, commit=os.getenv("GITHUB_SHA"),
@@ -175,7 +189,7 @@ def predict(cal, scenario, bid):
     dest = OUT/"predictions"
     setup(dest)
     levels = schedule(cal, scenario)
-    write_json(dest/"schedule.json", dict(levels=levels, phase=0, scenario=scenario,
+    write_json(dest/"schedule.json", dict(levels=levels, phase=0, scenario=scenario, capacity_reference=capacity_reference(cal),
         offset_unit="s", spacing="periodic 1/r seconds", block=bid, pilot=cal["run"]))
     for rate, seconds, warm in levels:
         params = dict(synthetic(1, .95), phase=0, rate=rate, app=cal["app"], db=cal["db"],
@@ -190,7 +204,7 @@ def observe(cal, scenario, bid):
     rates = [item[0] for item in levels]
     _, seconds, warm = levels[0]
     data = load(rates, seconds, warm, 40, "control")
-    write_json(OUT/"observation.json", dict(scenario=scenario, block=bid, data=data,
+    write_json(OUT/"observation.json", dict(scenario=scenario, block=bid, data=data, capacity_reference=capacity_reference(cal),
         pilot=cal["run"], run=os.getenv("GITHUB_RUN_ID"), commit=os.getenv("GITHUB_SHA")))
 
 
@@ -199,10 +213,13 @@ if __name__ == "__main__":
     p.add_argument("stage", choices=["pilot","predict","observe"])
     p.add_argument("--scenario", choices=["0.50", "0.95", "1.10", "boundary"])
     p.add_argument("--block", type=int)
+    p.add_argument("--same-runner", action="store_true", help="Require the pilot and this stage to share a VM boot ID")
     args = p.parse_args()
     OUT.mkdir(exist_ok=True)
     if args.stage == "pilot":
         calibrate()
     else:
         calibration = json.loads(Path("pilot/calibration.json").read_text())
+        if args.same_runner and capacity_reference(calibration)["same_runner"] is not True:
+            raise ValueError("the pilot was not recorded on this target VM")
         (predict if args.stage == "predict" else observe)(calibration, args.scenario, args.block)

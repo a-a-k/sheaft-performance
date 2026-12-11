@@ -17,96 +17,101 @@ jobs:
           cache: maven
           cache-dependency-path: stand/gatling/pom.xml
       - run: go test -count=1 -v ./...
+      - run: python3 -m unittest discover -s scripts -p test_stand_summary.py -v
       - name: Compile and exercise the Gatling client before offline measurement
         run: bash stand/prepare.sh
       - run: go build -trimpath -o flow ./cmd/flow
       - uses: actions/upload-artifact@v4
         with: {name: flow-linux, path: flow}
-  pilot:
+  images:
     needs: analytical
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: maven
-          cache-dependency-path: stand/gatling/pom.xml
-      - name: Start local stand with an ephemeral database password
+      - name: Resolve the common image digests and verify that the site starts
         run: |
           export BENCH_DB_PASSWORD=$(openssl rand -hex 20)
           echo "::add-mask::$BENCH_DB_PASSWORD"
-          echo "BENCH_DB_PASSWORD=$BENCH_DB_PASSWORD" >> "$GITHUB_ENV"
           bash stand/start.sh
-      - name: Measure low load and two independent staircases
-        run: python3 scripts/stand.py pilot
       - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: pilot, path: results/, if-no-files-found: error}
+        with: {name: stand-images, path: results/images.env, if-no-files-found: error}
   holdout:
-    needs: pilot
+    needs: images
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        scenario: ['0.50', '0.95', '1.10', 'boundary']
         block: [1, 2, 3, 4, 5, 6, 7]
+    env:
+      BLOCK: ${{ matrix.block }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {name: flow-linux}
       - uses: actions/download-artifact@v4
-        with: {name: pilot, path: pilot}
-      - name: Freeze forecasts for this runner block before observing the target
-        run: |
-          chmod +x flow
-          python3 scripts/stand.py predict --scenario ${{ matrix.scenario }} --block ${{ matrix.block }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: forecasts-${{ matrix.scenario }}-${{ matrix.block }}
-          path: results/predictions/
-          if-no-files-found: error
+        with: {name: stand-images, path: images}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
           cache: maven
           cache-dependency-path: stand/gatling/pom.xml
-      - name: Start a fresh installation from the exact pilot image digests
+      - name: Measure the reference capacity on the VM allocated to this block
         run: |
           export BENCH_DB_PASSWORD=$(openssl rand -hex 20)
           echo "::add-mask::$BENCH_DB_PASSWORD"
           echo "BENCH_DB_PASSWORD=$BENCH_DB_PASSWORD" >> "$GITHUB_ENV"
           set -a
-          source pilot/images.env
+          source images/images.env
           set +a
-          cat pilot/images.env >> "$GITHUB_ENV"
+          cat images/images.env >> "$GITHUB_ENV"
+          export PERFQA_RESULTS="$GITHUB_WORKSPACE/pilot"
+          export COMPOSE_PROJECT_NAME="perfqa-cal-$BLOCK"
           bash stand/start.sh
-          diff -u pilot/images.env results/images.env
-      - name: Observe independent client outcomes
-        run: python3 scripts/stand.py observe --scenario ${{ matrix.scenario }} --block ${{ matrix.block }}
+          diff -u images/images.env pilot/images.env
+          python3 scripts/stand.py pilot
+          docker compose -f stand/compose.yml logs --no-color --no-log-prefix haproxy | gzip -c > pilot/haproxy.log.gz
+          docker compose -f stand/compose.yml stop
       - uses: actions/upload-artifact@v4
         if: always()
-        with:
-          name: external-${{ matrix.scenario }}-${{ matrix.block }}
-          path: |
-            results/observation.json
-            results/control*
-            results/host.txt
-            results/images.env
-          if-no-files-found: warn
+        with: {name: 'pilot-block-${{ matrix.block }}', path: pilot/, if-no-files-found: warn}
+      - name: Freeze the order and all four forecasts before any control run
+        run: |
+          chmod +x flow
+          mkdir -p frozen
+          python3 -c 'import random, sys; levels = ["0.50","0.95","1.10","boundary"]; random.Random(60103 + int(sys.argv[1])).shuffle(levels); print(*levels, sep="\n")' "$BLOCK" > "frozen/order-$BLOCK.txt"
+          while read -r scenario; do
+            python3 scripts/stand.py predict --scenario "$scenario" --block "$BLOCK" --same-runner
+            mv results/predictions "frozen/forecasts-$scenario-$BLOCK"
+          done < "frozen/order-$BLOCK.txt"
+      - uses: actions/upload-artifact@v4
+        with: {name: 'forecasts-block-${{ matrix.block }}', path: frozen/, if-no-files-found: error}
+      - name: Observe the four control scenarios on fresh sites on the same VM
+        run: |
+          mapfile -t order < "frozen/order-$BLOCK.txt"
+          for scenario in "${order[@]}"; do
+            export PERFQA_RESULTS="$GITHUB_WORKSPACE/observations/external-$scenario-$BLOCK"
+            export COMPOSE_PROJECT_NAME="perfqa-b$BLOCK-${scenario//./-}"
+            bash stand/start.sh
+            diff -u pilot/images.env "$PERFQA_RESULTS/images.env"
+            python3 scripts/stand.py observe --scenario "$scenario" --block "$BLOCK" --same-runner
+            docker compose -f stand/compose.yml logs --no-color --no-log-prefix haproxy | gzip -c > "$PERFQA_RESULTS/haproxy.log.gz"
+            docker compose -f stand/compose.yml stop
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'external-block-${{ matrix.block }}', path: observations/, if-no-files-found: warn}
   score:
     needs: holdout
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: {pattern: 'external-*', path: inputs}
+        with: {pattern: 'external-block-*', path: inputs, merge-multiple: true}
       - uses: actions/download-artifact@v4
-        with: {pattern: 'forecasts-*', path: inputs}
-      - run: python3 scripts/stand_summary.py inputs
+        with: {pattern: 'forecasts-block-*', path: inputs, merge-multiple: true}
+      - run: python3 scripts/stand_summary.py inputs --same-runner
       - uses: actions/upload-artifact@v4
         with: {name: external-summary, path: summary/}

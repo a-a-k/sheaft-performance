@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-# On confirmation runners the pilot's image digests replace the initial tag references.
-mkdir -p ../results
+# Each measurement VM uses the common image digests resolved before calibration.
+out=${PERFQA_RESULTS:-../results}
+mkdir -p "$out"
 dc=(docker compose -f compose.yml)
 "${dc[@]}" up -d db wp1
 for i in {1..120}; do
@@ -19,5 +20,5 @@ for pair in 'wp1 WP_IMAGE' 'nginx1 NGINX_IMAGE' 'haproxy HAPROXY_IMAGE' 'db DB_I
   id=$("${dc[@]}" ps -q "$service")
   img=$(docker inspect --format '{{.Image}}' "$id")
   echo "$variable=$(docker image inspect --format '{{index .RepoDigests 0}}' "$img")"
-done > ../results/images.env
-lscpu > ../results/host.txt
+done > "$out/images.env"
+lscpu > "$out/host.txt"
