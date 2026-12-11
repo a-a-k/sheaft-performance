@@ -1,0 +1,56 @@
+name: Audit the first series solver
+on:
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+env:
+  MEASURED_SHA: 90b99adfcceecb98921b3df4c91b4387199a9478
+  MEASURED_RUN: '48822967206'
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        block: [1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.MEASURED_SHA }}
+          path: measured
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with: {go-version: '1.23.12', cache: false}
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.MEASURED_RUN }}
+          pattern: block-*-${{ matrix.block }}
+          path: inputs
+      - name: Record original CLI dependencies and compile the timing driver against that engine
+        working-directory: measured
+        run: |
+          test "$(git rev-parse HEAD)" = "$MEASURED_SHA"
+          mkdir -p cmd/kernel-audit ../results
+          cp ../cmd/kernel-audit/main.go cmd/kernel-audit/
+          git diff --exit-code -- go.mod internal/flow cmd/flow
+          go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./cmd/flow > ../results/original-cli-packages.txt
+          go build -trimpath -o ../flow ./cmd/kernel-audit
+      - name: Compare fresh and reused processes on identical archived inputs
+        run: python3 scripts/kernel_audit.py ${{ matrix.block }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'kernel-block-${{ matrix.block }}', path: results/, if-no-files-found: error}
+  report:
+    needs: replay
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'kernel-block-*', path: inputs}
+      - run: python3 scripts/kernel_audit.py summary
+      - uses: actions/upload-artifact@v4
+        with: {name: kernel-audit-summary, path: results/}

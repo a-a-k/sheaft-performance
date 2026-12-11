@@ -103,10 +103,12 @@ def summarize(folder):
         raise ValueError("missing one or more of the required independent blocks")
     out=Path("summary")
     out.mkdir(exist_ok=True)
-    write_json(out/"external.json", dict(metrics=METRICS, all_cells=details, primary=comparisons, brackets=curves,
+    write_json(out/"external.json", dict(program="cmd/flow", candidate="local cohort/event solver with graph routing",
+        metrics=METRICS, all_cells=details, primary=comparisons, brackets=curves,
         decision_counts=[dict(scenario=k[0], observed=k[1], predicted=k[2], n=v) for k,v in sorted(decisions.items())],
         overprovision_cost=None, overprovision_reason="single physical configuration"))
-    lines=["# WordPress external validation", "", "Primary cell at 0.95 C, 5 ms step, 10 ms age bins.",
+    lines=["# WordPress external validation", "", "Candidate: the local cmd/flow cohort/event solver with graph routing. "
+           "Primary cell at 0.95 C, 5 ms step, 10 ms age bins.",
            "", "| Baseline | Median paired time ratio | Range for the median | Paired blocks within precision and accuracy |",
            "|---|---:|---|---:|"]
     for method in ("des","direct"):
