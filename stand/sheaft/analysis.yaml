@@ -1,0 +1,9 @@
+schema_version: "1.0"
+seed: 42
+trials: 1000
+sampling_mode: fixed_k_service_set
+fixed_k_failures: 0
+profiles:
+  - name: all-components-up
+    sampling_mode: fixed_k_service_set
+    fixed_k_failures: 0

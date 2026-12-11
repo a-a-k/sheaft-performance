@@ -1,0 +1,46 @@
+{
+  "services": [
+    {"id": "haproxy", "name": "HAProxy", "replicas": 1},
+    {"id": "nginx1", "name": "Nginx 1", "replicas": 1},
+    {"id": "wp1", "name": "WordPress 1", "replicas": 1},
+    {"id": "nginx2", "name": "Nginx 2", "replicas": 1},
+    {"id": "wp2", "name": "WordPress 2", "replicas": 1},
+    {"id": "db", "name": "MariaDB", "replicas": 1}
+  ],
+  "edges": [
+    {"id": "haproxy-nginx1", "from": "haproxy", "to": "nginx1", "kind": "sync", "blocking": true},
+    {"id": "nginx1-wp1", "from": "nginx1", "to": "wp1", "kind": "sync", "blocking": true},
+    {"id": "wp1-db", "from": "wp1", "to": "db", "kind": "sync", "blocking": true},
+    {"id": "haproxy-nginx2", "from": "haproxy", "to": "nginx2", "kind": "sync", "blocking": true},
+    {"id": "nginx2-wp2", "from": "nginx2", "to": "wp2", "kind": "sync", "blocking": true},
+    {"id": "wp2-db", "from": "wp2", "to": "db", "kind": "sync", "blocking": true}
+  ],
+  "endpoints": [
+    {"id": "haproxy:GET /", "entry_service": "haproxy", "success_predicate_ref": "front-page.available",
+     "method": "GET", "path": "/"}
+  ],
+  "predicates": {
+    "front-page.available": {
+      "type": "all_of",
+      "services": ["haproxy", "db"],
+      "children": [
+        {"type": "any_of", "children": [
+          {"type": "all_of", "services": ["nginx1", "wp1"]},
+          {"type": "all_of", "services": ["nginx2", "wp2"]}
+        ]}
+      ]
+    }
+  },
+  "metadata": {
+    "source_type": "manual",
+    "source_ref": "https://github.com/a-a-k/sheaft-performance/blob/cac47735d90abad2444fcc15835edf3b066658c4/stand/compose.yml",
+    "discovered_at": "2026-12-11T00:00:00Z",
+    "confidence": 1.0,
+    "schema": {
+      "name": "io.mb3r.bering.model",
+      "version": "1.3.0",
+      "uri": "https://mb3r-lab.github.io/Bering/schema/model/v1.3.0/model.schema.json",
+      "digest": "sha256:2aa8a3550a25dc626ba6d2f5833569efca2f382b9e5c9c3405be93695d7d48ae"
+    }
+  }
+}

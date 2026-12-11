@@ -1,7 +1,7 @@
 name: Publish experiment records
 on:
   workflow_run:
-    workflows: ['Ninevskiy reproduction', 'First series', 'WordPress external validation', 'Audit the first series solver']
+    workflows: ['Ninevskiy reproduction', 'First series', 'WordPress external validation', 'Audit the first series solver', 'Native Sheaft on the WordPress topology']
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -30,7 +30,8 @@ jobs:
             .head_repository.full_name == $repo and .head_branch == "main" and .status == "completed"
             and (.event == "workflow_dispatch" or .event == "push")
             and (.path == ".github/workflows/ninevskiy.yml" or .path == ".github/workflows/series.yml"
-                 or .path == ".github/workflows/stand.yml" or .path == ".github/workflows/kernel-audit.yml")
+                 or .path == ".github/workflows/stand.yml" or .path == ".github/workflows/kernel-audit.yml"
+                 or .path == ".github/workflows/native-sheaft.yml")
           ' run.json >/dev/null
           attempt=$(jq -r .run_attempt run.json)
           sha=$(jq -r .head_sha run.json)

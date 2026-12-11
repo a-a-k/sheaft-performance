@@ -1,0 +1,47 @@
+name: Native Sheaft on the WordPress topology
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  SHEAFT_REVISION: b4c70253726f53912730269a77d85d5210ec6d41
+jobs:
+  native-report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: MB3R-Lab/Sheaft
+          ref: ${{ env.SHEAFT_REVISION }}
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with: {go-version-file: upstream/go.mod, cache: false}
+      - name: Build the upstream executable and record its provenance
+        working-directory: upstream
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHEAFT_REVISION"
+          mkdir -p ../results
+          go build -trimpath -o "$RUNNER_TEMP/sheaft" ./cmd/sheaft
+          git diff --exit-code HEAD
+          git rev-parse HEAD > ../results/upstream-commit.txt
+          go version -m "$RUNNER_TEMP/sheaft" > ../results/build.txt
+      - name: Run the native structural availability profile
+        run: |
+          cp stand/sheaft/model.json stand/sheaft/analysis.yaml results/
+          "$RUNNER_TEMP/sheaft" simulate --model results/model.json --analysis results/analysis.yaml --out results/report.json
+          jq -e 'any(.endpoint_results[]; .endpoint_id == "haproxy:GET /" and (.availability | type) == "number")' results/report.json
+          (cd results && sha256sum model.json analysis.yaml report.json > SHA256SUMS)
+          {
+            echo "## Native Sheaft report"
+            echo
+            printf 'Upstream revision %s. Endpoint availability with zero failed components.\n' "$SHEAFT_REVISION"
+            jq -r '.endpoint_results[] | "- \(.endpoint_id): \(.availability)"' results/report.json
+            echo
+            echo "This profile evaluates the dependency predicate. The goodput, latency and client success rate at an offered HTTP load remain unmeasured by this run."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: native-sheaft, path: results/, if-no-files-found: error}
