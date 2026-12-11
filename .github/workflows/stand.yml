@@ -17,7 +17,8 @@ jobs:
           cache: maven
           cache-dependency-path: stand/gatling/pom.xml
       - run: go test -count=1 -v ./...
-      - run: mvn -B -f stand/gatling/pom.xml test-compile
+      - name: Compile and exercise the Gatling client before offline measurement
+        run: bash stand/prepare.sh
       - run: go build -trimpath -o flow ./cmd/flow
       - uses: actions/upload-artifact@v4
         with: {name: flow-linux, path: flow}

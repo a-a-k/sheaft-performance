@@ -1,0 +1,9 @@
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
+  <mirrors>
+    <mirror>
+      <id>perfqa-central</id>
+      <mirrorOf>central</mirrorOf>
+      <url>${env.PERF_MAVEN_MIRROR}</url>
+    </mirror>
+  </mirrors>
+</settings>

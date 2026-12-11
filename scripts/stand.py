@@ -60,14 +60,16 @@ def monitor(stop, path, cpu_paths):
 def load(rates, seconds, warm, gap, name):
     log = OUT / (name + ".tsv")
     env = dict(os.environ, PERF_LOG=str(log.resolve()), PERF_SECONDS=str(seconds),
+               PERF_MAVEN_MIRROR="https://maven-central.storage-download.googleapis.com/maven2/",
                PERF_GAP=str(gap), PERF_RATES=",".join(str(r) for r in rates), CI="true")
     stop = threading.Event()
     thread = threading.Thread(target=monitor, args=(stop, OUT / (name + "-telemetry.jsonl.gz"), counters()))
     thread.start()
     try:
-        subprocess.run(["mvn", "-B", "-q", "-f", "stand/gatling/pom.xml",
+        subprocess.run(["mvn", "-B", "-o", "-q", "-s", "stand/gatling/settings.xml", "-f", "stand/gatling/pom.xml",
                         "-Dgatling.simulationClass=perfqa.FrontPage", "-Dgatling.noReports=true",
-                        "gatling:test"], env=env, check=True, timeout=(seconds+gap)*len(rates)+360)
+                        "io.gatling:gatling-maven-plugin:4.11.0:test"],
+                       env=env, check=True, timeout=(seconds+gap)*len(rates)+360)
     finally:
         stop.set()
         thread.join()
