@@ -6,7 +6,7 @@ import statistics
 import sys
 from pathlib import Path
 
-from series import precise
+from series import METHOD_NAMES, precise
 
 
 def summarize(root):
@@ -43,7 +43,7 @@ def summarize(root):
         ratios = [d["speedup"] for d in data]
         sec = statistics.median(d["seconds"] for d in data)
         rss = statistics.median(d["rss"] for d in data)/1024
-        lines.append(f"|{scale}|{factor}|{mode}|{delta/1000:g}/{width/1000:g}|{sec:.3f}|{statistics.median(ratios):.3f}|{min(ratios):.3f}–{max(ratios):.3f}|{rss:.2f}|{sum(d['precise'] for d in data)}/{len(data)}|")
+        lines.append(f"|{scale}|{factor}|{METHOD_NAMES[mode]}|{delta/1000:g}/{width/1000:g}|{sec:.3f}|{statistics.median(ratios):.3f}|{min(ratios):.3f}–{max(ratios):.3f}|{rss:.2f}|{sum(d['precise'] for d in data)}/{len(data)}|")
         records.append(dict(program="cmd/flow", scale=scale, factor=factor, mode=mode,
                             delta_us=delta, bin_us=width, blocks=data))
     lines.extend(["", "For seven independent runner blocks, the observed minimum and maximum give a conservative 98.44% sign interval for a continuous population median. All seven blocks must meet precision for a time-to-precision claim. External accuracy requires the stand."])

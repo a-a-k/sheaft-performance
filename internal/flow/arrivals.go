@@ -82,7 +82,8 @@ func (s *source) next() (injection, bool) {
 	}
 	at := first + (last-first)/2
 	birth := first/s.c.Bin*s.c.Bin + s.c.Bin/2
-	if s.c.Arrival == "trace" && first == last {
+	// A known common start needs no age approximation, for any input format.
+	if first == last {
 		birth = first
 	}
 	return injection{at, birth, int(s.index - i), first >= s.c.Warm}, true

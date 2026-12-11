@@ -53,7 +53,7 @@ def replay(rows):
 
 def measure(block):
     out = Path("results")
-    setup(out)
+    setup(out, entrypoint="cmd/kernel-audit")
     data, batch_times = [], []
     for scale in (1, 10, 100):
         ordered, prime = archived_rows(Path(f"inputs/block-{scale}-{block}"), block, scale)

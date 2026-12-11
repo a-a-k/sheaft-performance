@@ -63,8 +63,7 @@ func TestMM1(t *testing.T) {
 }
 
 // A periodic stream below capacity has exactly 6 ms response for every request.
-// Vary the arrival phase: midpoint age bins can shift a reported quantile even
-// when service and every completion time are exact.
+// Each occupied step contains one arrival, whose start is known at every phase.
 func TestPrimaryGridAgainstDeterministicLatency(t *testing.T) {
 	for _, phase := range []float64{0, .25, .5, .75} {
 		c := base()
@@ -81,13 +80,34 @@ func TestPrimaryGridAgainstDeterministicLatency(t *testing.T) {
 		for _, mode := range []string{"tsfg", "direct"} {
 			c.Mode = mode
 			approx := checked(t, c)
-			bias := *approx.P95US - *exact.P95US
-			t.Logf("%s phase=%.2f, step=5ms bin=10ms: p95=%d us, exact=6000, bias=%d us", mode, phase, *approx.P95US, bias)
-			if approx.Offered != exact.Offered || approx.ServiceCompletions != exact.ServiceCompletions ||
-				math.Abs(float64(bias)) > float64(c.Bin)/2+100 {
+			if approx.P95US == nil || *approx.P95US != 6000 || approx.MeanUS == nil || *approx.MeanUS != 6000 ||
+				approx.Offered != exact.Offered || approx.OK != exact.OK || approx.ServiceCompletions != exact.ServiceCompletions {
 				t.Fatalf("unexpected age or service error: %+v", approx)
 			}
+			t.Logf("%s phase=%.2f, step=5ms bin=10ms: p95=%d us, exact=6000", mode, phase, *approx.P95US)
+			trace := c
+			trace.Arrival, trace.Phase = "trace", nil
+			for at := int64(phase * 10000); at < c.Warm+c.Duration; at += 10000 {
+				trace.Times = append(trace.Times, at)
+			}
+			if got := checked(t, trace); !reflect.DeepEqual(got, approx) {
+				t.Fatalf("the same periodic schedule gave different outputs as a trace: %+v vs %+v", got, approx)
+			}
 		}
+	}
+}
+
+func TestDistinctStartsRemainGrouped(t *testing.T) {
+	c := base()
+	c.Times = []int64{100, 1900, 5100}
+	src := newSource(c)
+	group, ok := src.next()
+	if !ok || group.count != 2 || group.birth != c.Bin/2 {
+		t.Fatalf("unexpected cohort for distinct starts: %+v", group)
+	}
+	single, ok := src.next()
+	if !ok || single.count != 1 || single.birth != 5100 {
+		t.Fatalf("lost the known start of the next request: %+v", single)
 	}
 }
 func TestCoarseClockAndDeadlines(t *testing.T) {

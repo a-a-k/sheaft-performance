@@ -11,6 +11,9 @@ import subprocess
 import time
 from pathlib import Path
 
+METHOD_NAMES = {"tsfg": "local cohorts with graph routing", "direct": "local cohorts with direct routing",
+                "des": "per-request DES", "m0": "local cohort counters"}
+
 
 def synthetic(scale, factor):
     # This anchor is an archived prediction. C for the new stand is measured separately.
@@ -80,13 +83,15 @@ def block(binary, out, params, factor, block_id, scale, wide, label):
     return rows
 
 
-def setup(out):
+def setup(out, entrypoint="cmd/flow"):
     out.mkdir(parents=True, exist_ok=True)
     cpu = min(os.sched_getaffinity(0))
     os.sched_setaffinity(0, {cpu})
     resource.setrlimit(resource.RLIMIT_AS, (8*1024**3, 8*1024**3))
     os.environ["GOMAXPROCS"] = "1"
-    manifest = dict(cpu=cpu, kernel=platform.release(), runner_go=subprocess.check_output(
+    manifest = dict(program=entrypoint, solver_package="internal/flow", solver_modes=METHOD_NAMES,
+        solver_commit=os.getenv("MEASURED_SHA") or os.getenv("GITHUB_SHA"),
+        cpu=cpu, kernel=platform.release(), runner_go=subprocess.check_output(
         ["go", "version"], text=True).strip(), binary_build=subprocess.check_output(
         ["go", "version", "-m", "./flow"], text=True).splitlines(), machine=platform.machine(),
         model=next(l.split(":",1)[1].strip() for l in Path("/proc/cpuinfo").read_text().splitlines()
