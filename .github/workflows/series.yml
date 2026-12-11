@@ -1,0 +1,50 @@
+name: First series
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analytical:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version: '1.23.12', cache: false}
+      - name: Validate queue oracles and coarse-step semantics
+        run: |
+          set -o pipefail
+          go test -count=1 -v ./... | tee analytical.txt
+      - run: go build -trimpath -o flow ./cmd/flow
+      - uses: actions/upload-artifact@v4
+        with: {name: analytical-and-binary, path: "analytical.txt\nflow"}
+  series:
+    needs: analytical
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        scale: [1, 10, 100]
+        block: [1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: analytical-and-binary}
+      - run: chmod +x flow
+      - run: python3 scripts/series.py ${{ matrix.scale }} ${{ matrix.block }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: block-${{ matrix.scale }}-${{ matrix.block }}
+          path: results/
+          if-no-files-found: error
+  summarize:
+    needs: series
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'block-*', path: inputs}
+      - run: python3 scripts/summarize.py inputs
+      - uses: actions/upload-artifact@v4
+        with: {name: first-series-summary, path: summary/}
