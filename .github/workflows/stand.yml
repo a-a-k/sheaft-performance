@@ -1,0 +1,111 @@
+name: WordPress external validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analytical:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version: '1.23.12', cache: false}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: stand/gatling/pom.xml
+      - run: go test -count=1 -v ./...
+      - run: mvn -B -f stand/gatling/pom.xml test-compile
+      - run: go build -trimpath -o flow ./cmd/flow
+      - uses: actions/upload-artifact@v4
+        with: {name: flow-linux, path: flow}
+  pilot:
+    needs: analytical
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: stand/gatling/pom.xml
+      - name: Start local stand with an ephemeral database password
+        run: |
+          export BENCH_DB_PASSWORD=$(openssl rand -hex 20)
+          echo "::add-mask::$BENCH_DB_PASSWORD"
+          echo "BENCH_DB_PASSWORD=$BENCH_DB_PASSWORD" >> "$GITHUB_ENV"
+          bash stand/start.sh
+      - name: Measure low load and two independent staircases
+        run: python3 scripts/stand.py pilot
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: pilot, path: results/, if-no-files-found: error}
+  holdout:
+    needs: pilot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: ['0.50', '0.95', '1.10', 'boundary']
+        block: [1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: flow-linux}
+      - uses: actions/download-artifact@v4
+        with: {name: pilot, path: pilot}
+      - name: Freeze forecasts for this runner block before observing the target
+        run: |
+          chmod +x flow
+          python3 scripts/stand.py predict --scenario ${{ matrix.scenario }} --block ${{ matrix.block }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forecasts-${{ matrix.scenario }}-${{ matrix.block }}
+          path: results/predictions/
+          if-no-files-found: error
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: stand/gatling/pom.xml
+      - name: Start a fresh installation from the exact pilot image digests
+        run: |
+          export BENCH_DB_PASSWORD=$(openssl rand -hex 20)
+          echo "::add-mask::$BENCH_DB_PASSWORD"
+          echo "BENCH_DB_PASSWORD=$BENCH_DB_PASSWORD" >> "$GITHUB_ENV"
+          set -a
+          source pilot/images.env
+          set +a
+          cat pilot/images.env >> "$GITHUB_ENV"
+          bash stand/start.sh
+          diff -u pilot/images.env results/images.env
+      - name: Observe independent client outcomes
+        run: python3 scripts/stand.py observe --scenario ${{ matrix.scenario }} --block ${{ matrix.block }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: external-${{ matrix.scenario }}-${{ matrix.block }}
+          path: |
+            results/observation.json
+            results/control*
+            results/host.txt
+            results/images.env
+          if-no-files-found: warn
+  score:
+    needs: holdout
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'external-*', path: inputs}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'forecasts-*', path: inputs}
+      - run: python3 scripts/stand_summary.py inputs
+      - uses: actions/upload-artifact@v4
+        with: {name: external-summary, path: summary/}

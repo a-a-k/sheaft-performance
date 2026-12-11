@@ -21,6 +21,9 @@ type source struct {
 func newSource(c Config) *source {
 	r := rand.New(rand.NewPCG(c.Seed, 1))
 	s := &source{c: c, rng: r, phase: r.Float64()}
+	if c.Phase != nil {
+		s.phase = *c.Phase
+	}
 	if c.Arrival == "poisson" {
 		s.nextUS = r.ExpFloat64() * 1e6 / c.Rate
 	}

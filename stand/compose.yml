@@ -1,0 +1,47 @@
+name: perfqa
+x-wp: &wp
+  image: ${WP_IMAGE:-wordpress:6.8.1-php8.3-fpm-alpine}
+  cpus: 0.75
+  environment:
+    WORDPRESS_DB_HOST: db
+    WORDPRESS_DB_USER: wordpress
+    WORDPRESS_DB_PASSWORD: ${BENCH_DB_PASSWORD:?ephemeral password required}
+    WORDPRESS_DB_NAME: wordpress
+    WORDPRESS_CONFIG_EXTRA: |
+      define('DISABLE_WP_CRON', true);
+      define('SAVEQUERIES', file_exists('/tmp/profile-on'));
+      define('WP_HOME', 'http://127.0.0.1:18080');
+      define('WP_SITEURL', 'http://127.0.0.1:18080');
+  volumes:
+    - site:/var/www/html
+    - ./fpm.conf:/usr/local/etc/php-fpm.d/zzzz-research.conf:ro
+    - ./timing.ini:/usr/local/etc/php/conf.d/zz-research.ini:ro
+    - ./timing.php:/opt/timing.php:ro
+x-nginx: &nginx
+  image: ${NGINX_IMAGE:-nginx:1.28-alpine}
+  volumes:
+    - site:/var/www/html:ro
+    - ./nginx.conf:/etc/nginx/templates/default.conf.template:ro
+services:
+  db:
+    image: ${DB_IMAGE:-mariadb:11.4}
+    cpus: 0.75
+    environment:
+      MARIADB_RANDOM_ROOT_PASSWORD: 'yes'
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: ${BENCH_DB_PASSWORD:?ephemeral password required}
+  wp1: *wp
+  wp2: *wp
+  nginx1:
+    <<: *nginx
+    environment: {PHP_BACKEND: 'wp1:9000'}
+  nginx2:
+    <<: *nginx
+    environment: {PHP_BACKEND: 'wp2:9000'}
+  haproxy:
+    image: ${HAPROXY_IMAGE:-haproxy:3.0-alpine}
+    ports: ['127.0.0.1:18080:8080', '127.0.0.1:18404:8404']
+    volumes: ['./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro']
+volumes:
+  site: {}
