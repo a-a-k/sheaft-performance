@@ -61,6 +61,35 @@ func TestMM1(t *testing.T) {
 		}
 	}
 }
+
+// A periodic stream below capacity has exactly 6 ms response for every request.
+// Vary the arrival phase: midpoint age bins can shift a reported quantile even
+// when service and every completion time are exact.
+func TestPrimaryGridAgainstDeterministicLatency(t *testing.T) {
+	for _, phase := range []float64{0, .25, .5, .75} {
+		c := base()
+		c.Arrival = "regular"
+		c.Rate = 100
+		c.Phase = &phase
+		c.Warm = 100000
+		c.Duration = 1000000
+		c.Mode = "des"
+		exact := checked(t, c)
+		if *exact.P95US != 6000 || exact.Offered != 100 {
+			t.Fatalf("periodic D/D/1 oracle failed at phase %.2f: %+v", phase, exact)
+		}
+		for _, mode := range []string{"tsfg", "direct"} {
+			c.Mode = mode
+			approx := checked(t, c)
+			bias := *approx.P95US - *exact.P95US
+			t.Logf("%s phase=%.2f, step=5ms bin=10ms: p95=%d us, exact=6000, bias=%d us", mode, phase, *approx.P95US, bias)
+			if approx.Offered != exact.Offered || approx.ServiceCompletions != exact.ServiceCompletions ||
+				math.Abs(float64(bias)) > float64(c.Bin)/2+100 {
+				t.Fatalf("unexpected age or service error: %+v", approx)
+			}
+		}
+	}
+}
 func TestCoarseClockAndDeadlines(t *testing.T) {
 	c := base()
 	c.Arrival = "regular"

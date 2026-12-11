@@ -1,6 +1,11 @@
 name: First series
 on:
   workflow_dispatch:
+    inputs:
+      analytical_only:
+        description: Only run the queue oracles and publish the log
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -19,6 +24,7 @@ jobs:
         with: {name: analytical-and-binary, path: "analytical.txt\nflow"}
   series:
     needs: analytical
+    if: ${{ !inputs.analytical_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:

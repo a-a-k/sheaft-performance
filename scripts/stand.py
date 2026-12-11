@@ -8,7 +8,6 @@ import json
 import math
 import os
 from pathlib import Path
-import shutil
 import statistics
 import subprocess
 import threading
@@ -176,7 +175,7 @@ def predict(cal, scenario, bid):
     levels = schedule(cal, scenario)
     write_json(dest/"schedule.json", dict(levels=levels, phase=0, scenario=scenario,
         offset_unit="s", spacing="periodic 1/r seconds", block=bid, pilot=cal["run"]))
-    for idx, (rate, seconds, warm) in enumerate(levels):
+    for rate, seconds, warm in levels:
         params = dict(synthetic(1, .95), phase=0, rate=rate, app=cal["app"], db=cal["db"],
                       warm_us=warm*1_000_000, duration_us=(seconds-warm)*1_000_000)
         # The curve uses the primary solvers and grid; three long loads also run the sensitivity matrix.

@@ -1,7 +1,6 @@
 """Score locked forecasts against whole independent physical runs."""
 import collections
 import json
-import math
 import os
 from pathlib import Path
 import statistics

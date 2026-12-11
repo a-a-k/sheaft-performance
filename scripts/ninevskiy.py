@@ -1,5 +1,6 @@
 """Run the author's SimPy code in its pinned source tree and retain the raw log."""
 import gzip
+import collections
 import json
 import os
 import platform
@@ -14,6 +15,37 @@ import time
 from pathlib import Path
 
 import numpy as np
+
+
+def inspect_start_order(path):
+    from load_testing_sim.optimization.stats import get_degradation_level, get_fail_level
+
+    groups = collections.defaultdict(lambda: [0, 0, 0])
+    earlier = 0
+    maximum = 0
+    with path.open(encoding="utf-8") as log:
+        for line in log:
+            fields = line.split("\t")
+            if fields[0] != "REQUEST":
+                continue
+            start, stop = int(fields[4]), int(fields[5])
+            second = start // 1000
+            earlier += second < maximum
+            maximum = max(second, maximum)
+            group = groups[second]
+            group[0] += 1
+            if fields[-2] == "OK":
+                group[1] += 1
+                group[2] += stop-start
+    counts, means, failures = [], [], []
+    for second in range(maximum+1):
+        total, ok, elapsed = groups[second]
+        counts.append(total)
+        means.append(elapsed//ok if ok else (10**10 if total else 0))
+        failures.append((total-ok)/total if total else 0)
+    return dict(requests=sum(counts), starts_before_running_max_second=earlier,
+                by_start_second=dict(degradation_rps=get_degradation_level(counts, means, 1000),
+                                     fail_rps=get_fail_level(counts, failures, .10)))
 
 
 def main():
@@ -39,7 +71,8 @@ def main():
     summary = dict(replicas=count, seed=seed, upstream_commit=subprocess.check_output(
         ["git", "-C", str(upstream), "rev-parse", "HEAD"], text=True).strip(),
         run=os.getenv("GITHUB_RUN_ID"), python=platform.python_version(),
-        wall_seconds=elapsed, replay_thresholds_rps=thresholds, archive={})
+        wall_seconds=elapsed, replay_thresholds_rps=thresholds,
+        order_diagnostic=inspect_start_order(log), archive={})
     for key, folder in [("stand", real), ("simpy", replay)]:
         stats = json.loads((folder / "js/global_stats.json").read_text())
         duration = re.search(r"duration\s*:\s*(\d+) seconds", (folder / "index.html").read_text())
