@@ -52,8 +52,10 @@ public class FrontPage extends Simulation {
         }
         setUp(populations).protocols(http.baseUrl("http://127.0.0.1:18080")
             .disableCaching().disableFollowRedirect().disableWarmUp().shareConnections());
-        after(() -> {
-            try { records.close(); } catch(IOException error) { throw new UncheckedIOException(error); }
-        });
+    }
+
+    @Override
+    public void after() {
+        try { records.close(); } catch(IOException error) { throw new UncheckedIOException(error); }
     }
 }
