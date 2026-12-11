@@ -86,8 +86,9 @@ def setup(out):
     os.sched_setaffinity(0, {cpu})
     resource.setrlimit(resource.RLIMIT_AS, (8*1024**3, 8*1024**3))
     os.environ["GOMAXPROCS"] = "1"
-    manifest = dict(cpu=cpu, kernel=platform.release(), go=subprocess.check_output(
-        ["go", "version"], text=True).strip(), machine=platform.machine(),
+    manifest = dict(cpu=cpu, kernel=platform.release(), runner_go=subprocess.check_output(
+        ["go", "version"], text=True).strip(), binary_build=subprocess.check_output(
+        ["go", "version", "-m", "./flow"], text=True).splitlines(), machine=platform.machine(),
         model=next(l.split(":",1)[1].strip() for l in Path("/proc/cpuinfo").read_text().splitlines()
                    if l.startswith("model name")), commit=os.getenv("GITHUB_SHA"),
         run=os.getenv("GITHUB_RUN_ID"), attempt=os.getenv("GITHUB_RUN_ATTEMPT"))
