@@ -6,14 +6,15 @@ import (
 	"sort"
 )
 
-// LoadProfile is shared by the Sheaft extension and both controls. Next is the
-// compiled graph. Direct routing and DES use the known two-stage topology.
+// LoadProfile is shared by both routing paths and both service operators.
+// Direct routing already knows the two-stage topology.
 type LoadProfile struct {
 	Connections int
 	QueueWait   int64
 	Next        []int
 	AppBands    []Band
 	DBBands     []Band
+	useGraph    bool
 }
 
 // A band gives the conditional probability of finishing in this interval
@@ -24,8 +25,9 @@ type Band struct {
 }
 
 func RunLoad(c Config, profile LoadProfile) (Result, error) {
+	profile.useGraph = c.Mode == "sheaft" || c.Mode == "sheaft_des"
 	switch c.Mode {
-	case "sheaft":
+	case "sheaft", "sheaft_des":
 		if len(profile.Next) != c.Branches {
 			return Result{}, fmt.Errorf("graph and branch counts differ")
 		}
@@ -34,7 +36,12 @@ func RunLoad(c Config, profile LoadProfile) (Result, error) {
 				return Result{}, fmt.Errorf("unexpected target for the shared DB profile")
 			}
 		}
-		c.Mode = "tsfg"
+		if c.Mode == "sheaft_des" {
+			// Preserve individual arrivals, FIFO entries and service draws.
+			c.Mode = "des"
+		} else {
+			c.Mode = "tsfg"
+		}
 	case "grouped":
 		c.Mode = "direct"
 	case "des":

@@ -96,7 +96,7 @@ func ServiceBands(law flow.Law, delta int64, capacity int) []flow.Band {
 func NewLoadProfile(c flow.Config, path, endpoint string, connections int, queueWait int64) (flow.LoadProfile, [][]string, error) {
 	p := flow.LoadProfile{Connections: connections, QueueWait: queueWait}
 	var routes [][]string
-	if c.Mode == "sheaft" {
+	if c.Mode == "sheaft" || c.Mode == "sheaft_des" {
 		var err error
 		routes, err = LoadRoutes(path, endpoint)
 		if err != nil {
@@ -117,7 +117,7 @@ func NewLoadProfile(c flow.Config, path, endpoint string, connections int, queue
 			p.Next[index[route[2]]] = index[route[3]]
 		}
 	}
-	if c.Mode != "des" {
+	if c.Mode != "des" && c.Mode != "sheaft_des" {
 		p.AppBands = ServiceBands(c.App, c.Delta, c.Slots)
 		p.DBBands = ServiceBands(c.DB, c.Delta, c.DBSlots)
 	}

@@ -34,7 +34,7 @@ func TestCapacityIntegral(t *testing.T) {
 }
 
 func TestPacedQueue(t *testing.T) {
-	for _, mode := range []string{"sheaft", "grouped", "des"} {
+	for _, mode := range []string{"sheaft", "grouped", "des", "sheaft_des"} {
 		c := base()
 		c.Mode, c.Delta, c.Bin = mode, 1, 1
 		c.App.Mean = 2000

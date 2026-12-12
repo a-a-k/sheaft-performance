@@ -48,13 +48,14 @@ type engine struct {
 	load        *LoadProfile
 	waiting     fifo
 	waitCount   int
+	useNext     bool
 }
 
 func Run(c Config) (Result, error) {
 	if c.Pacing != nil {
 		return Result{}, fmt.Errorf("a start limit requires RunLoad")
 	}
-	if c.Mode == "sheaft" || c.Mode == "grouped" {
+	if c.Mode == "sheaft" || c.Mode == "sheaft_des" || c.Mode == "grouped" {
 		return Result{}, fmt.Errorf("mode %s requires a load profile", c.Mode)
 	}
 	return run(c, nil)
@@ -65,12 +66,13 @@ func run(c Config, load *LoadProfile) (Result, error) {
 		return Result{}, err
 	}
 	e := engine{c: c, load: load, outstanding: make([]int, c.Branches), durations: make(map[int64]int)}
+	e.useNext = c.Mode == "tsfg" || c.Mode == "m0" || (load != nil && load.useGraph)
 	next := -1
 	if c.DBSlots > 0 {
 		next = c.Branches
 	}
 	for b := 0; b < c.Branches; b++ {
-		if load != nil && c.Mode == "tsfg" {
+		if load != nil && load.useGraph {
 			next = load.Next[b]
 		}
 		e.nodes = append(e.nodes, station{capacity: c.Slots, next: next, law: newSampler(c.App, c.Seed, uint64(10+b))})
@@ -201,7 +203,7 @@ func (e *engine) pump(node int, t int64) {
 func (e *engine) complete(ev event) {
 	e.res.Events++
 	next := -1
-	if e.c.Mode == "tsfg" || e.c.Mode == "m0" {
+	if e.useNext {
 		next = e.nodes[ev.node].next
 	} else if e.c.DBSlots > 0 && ev.node < e.c.Branches {
 		next = e.c.Branches

@@ -37,7 +37,7 @@ type Config struct {
 }
 
 func (c Config) Validate() error {
-	if c.Mode != "des" && c.Mode != "direct" && c.Mode != "tsfg" && c.Mode != "m0" && c.Mode != "sheaft" && c.Mode != "grouped" {
+	if c.Mode != "des" && c.Mode != "direct" && c.Mode != "tsfg" && c.Mode != "m0" && c.Mode != "sheaft" && c.Mode != "grouped" && c.Mode != "sheaft_des" {
 		return fmt.Errorf("unknown mode %q", c.Mode)
 	}
 	if c.Arrival != "regular" && c.Arrival != "poisson" && c.Arrival != "trace" {

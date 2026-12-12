@@ -3,6 +3,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import random
@@ -115,20 +116,38 @@ def cheap(method, rate, c, legs):
     return dict(goodput=min(rate, c), success=min(1., c / rate), p95_us=p95)
 
 
+def select_engine(engine, profile):
+    if engine not in ("direct_auto", "sheaft_auto"):
+        return engine
+    if profile["arrival"] != "regular":
+        raise ValueError("the load-based selector requires a periodic input")
+    grouped = (profile["slots_per_branch"] > 1 and
+               math.ceil(profile["rate"] * .005) > profile["branches"])
+    if engine == "direct_auto":
+        return "grouped" if grouped else "des"
+    return "sheaft" if grouped else "sheaft_des"
+
+
+def settings(base, engine):
+    selected = select_engine(engine, base)
+    des = selected in ("des", "sheaft_des")
+    return dict(base, mode=selected, delta_us=1000 if des else 5000, bin_us=1000 if des else 10000)
+
+
 def parameters(cal, rate, law, engine):
     base = (calibrated(cal) if law == "legacy" else
             dict(synthetic(1, .95), app=cal["app"], db=cal["db"], phase=0))
-    return dict(base, mode=engine, model=str(MODEL), endpoint="haproxy:GET /", rate=rate,
-                connections_per_branch=32, queue_wait_us=5_000_000,
-                delta_us=1000 if engine == "des" else 5000, bin_us=1000 if engine == "des" else 10000)
+    return settings(dict(base, model=str(MODEL), endpoint="haproxy:GET /", rate=rate,
+                         connections_per_branch=32, queue_wait_us=5_000_000), engine)
 
 
-def measure(folder, block, scenario, method, output):
+def measure(folder, block, scenario, method, output, *, compact=False):
     # The same persistent Python driver starts with unpacked pilot files.
     start = time.perf_counter_ns()
     self_cpu = time.process_time()
     cal = json.loads((folder / "calibration.json").read_bytes())
     rate = cal["C"] * float(scenario)
+    law = "interpolate"
     shortcut, sequence, args = None, None, None
     if "/" not in method:
         shortcut = cheap(method, rate, cal["C"], stairs(folder, cal))
@@ -137,16 +156,23 @@ def measure(folder, block, scenario, method, output):
     if shortcut is None:
         law, engine = ("separate", "grouped") if method == "hybrid" else method.split("/")
         args = parameters(cal, rate, law, engine)
+        if compact:
+            args["compact_routes"] = True
         if law == "varying":
             sequence = capacity_series(folder, stairs(folder, cal), cal["C"])
         elif law == "separate":
             sequence = dict(rates=[cal["C"]], fallback=False)
+    return finish(block, method, output, rate, start, self_cpu, args, sequence, shortcut, law)
+
+
+def finish(block, method, output, rate, start, self_cpu, args, sequence, shortcut, law):
     prepared = time.perf_counter_ns()
     rows, samples = [], []
     if shortcut is not None:
         result = dict(shortcut, repetitions=0, precise=True, kernel_seconds=0, prepare_seconds=0)
         path = "interpolate" if method == "hybrid" else method
     else:
+        engine = args["mode"]
         path = law + "/" + engine
         for rep in range(9):
             seed = 20261211 + 100 * block + rep
@@ -159,13 +185,15 @@ def measure(folder, block, scenario, method, output):
                 config["start_limit"] = dict(window_us=5_000_000, rates=rates[offset:] + rates[:offset])
             t = time.perf_counter()
             proc = subprocess.run(["/usr/bin/time", "-f", "%U %S %M", "-o", "usage.tmp", BINARY],
-                                  input=json.dumps(config), capture_output=True, text=True, timeout=30)
+                                  input=json.dumps(config), capture_output=True, text=True, timeout=180)
             if proc.returncode:
                 raise RuntimeError(proc.stderr)
             elapsed = time.perf_counter() - t
             sample = json.loads(proc.stdout)
             user, system, rss = map(float, Path("usage.tmp").read_text().split())
-            if sample["method"] != engine or (engine == "sheaft" and len(sample["sheaft_paths"]) != 2):
+            resolved = sample.get("routes_resolved", len(sample.get("sheaft_paths", [])))
+            expected = config["branches"] if engine in ("sheaft", "sheaft_des") else 0
+            if sample["method"] != engine or resolved != expected:
                 raise ValueError("wrong engine or topology")
             samples.append(sample)
             rows.append(dict(seed=seed, shift=offset, result=sample, seconds=elapsed,

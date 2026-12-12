@@ -34,6 +34,25 @@ func TestPerformanceGraph(t *testing.T) {
 		t.Fatalf("direct/grouped mismatch %v: %+v vs %+v", err, graph, direct)
 	}
 	t.Logf("routes: %v, grouped %d of %d service starts", paths, graph.GroupedStarts, graph.ServiceStarts)
+	c.Mode = "sheaft_des"
+	p, paths, err = NewLoadProfile(c, path, "haproxy:GET /", 3200, 5000000)
+	if err != nil || len(paths) != 2 || len(p.AppBands)+len(p.DBBands) != 0 {
+		t.Fatalf("individual graph profile: %v %+v", err, p)
+	}
+	individual, err := flow.RunLoad(c, p)
+	if err != nil || individual.Injections != 55800 || individual.GroupedStarts != 0 {
+		t.Fatalf("grouped arrivals or service in graph DES: %v %+v", err, individual)
+	}
+	c.Mode = "des"
+	reference, err := flow.RunLoad(c, flow.LoadProfile{Connections: 3200, QueueWait: 5000000})
+	if err != nil || !reflect.DeepEqual(individual, reference) {
+		t.Fatalf("individual routing mismatch: %v", err)
+	}
+	c.Mode = "sheaft_des"
+	p.Next[0] = -1
+	if _, err := flow.RunLoad(c, p); err == nil {
+		t.Fatal("graph DES ignored a missing synchronous DB transition")
+	}
 	mdl, err := model.LoadFromFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -47,9 +66,11 @@ func TestPerformanceGraph(t *testing.T) {
 	if err := os.WriteFile(modified, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	c.Mode = "sheaft"
-	if _, _, err := NewLoadProfile(c, modified, "haproxy:GET /", 3200, 5000000); err == nil {
-		t.Fatal("a nonblocking route was silently treated as a second synchronous branch")
+	for _, mode := range []string{"sheaft", "sheaft_des"} {
+		c.Mode = mode
+		if _, _, err := NewLoadProfile(c, modified, "haproxy:GET /", 3200, 5000000); err == nil {
+			t.Fatal("a nonblocking route was silently treated as a second synchronous branch")
+		}
 	}
 }
 

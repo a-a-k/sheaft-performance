@@ -19,6 +19,7 @@ type request struct {
 	Endpoint    string `json:"endpoint"`
 	Connections int    `json:"connections_per_branch"`
 	QueueWait   int64  `json:"queue_wait_us"`
+	Compact     bool   `json:"compact_routes,omitempty"`
 }
 
 func run() error {
@@ -42,13 +43,21 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	kernel := time.Since(prepared).Seconds()
+	// Keep benchmark output bounded regardless of the number of paths.
+	count := 0
+	if input.Compact {
+		count = len(routes)
+		routes = nil
+	}
 	return json.NewEncoder(os.Stdout).Encode(struct {
 		flow.Result
-		Mode    string     `json:"method"`
-		Paths   [][]string `json:"sheaft_paths,omitempty"`
-		Prepare float64    `json:"prepare_seconds"`
-		Kernel  float64    `json:"kernel_seconds"`
-	}{result, c.Mode, routes, prepared.Sub(start).Seconds(), time.Since(prepared).Seconds()})
+		Mode     string     `json:"method"`
+		Paths    [][]string `json:"sheaft_paths,omitempty"`
+		Resolved int        `json:"routes_resolved,omitempty"`
+		Prepare  float64    `json:"prepare_seconds"`
+		Kernel   float64    `json:"kernel_seconds"`
+	}{result, c.Mode, routes, count, prepared.Sub(start).Seconds(), kernel})
 }
 
 func main() {

@@ -16,7 +16,7 @@ func checkLoad(t *testing.T, c Config, p LoadProfile) Result {
 }
 
 func TestLoadOracles(t *testing.T) {
-	for _, mode := range []string{"sheaft", "grouped", "des"} {
+	for _, mode := range []string{"sheaft", "grouped", "des", "sheaft_des"} {
 		t.Run(mode, func(t *testing.T) {
 			c := base()
 			c.Mode = mode
