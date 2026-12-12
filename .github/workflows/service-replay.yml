@@ -1,13 +1,38 @@
 name: Retrospective WordPress service comparison
 on:
   workflow_dispatch:
+    inputs:
+      report_archive:
+        description: Only audit the published timing and queue evidence from run 48964659281
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
   SHEAFT_REVISION: b4c70253726f53912730269a77d85d5210ec6d41
 
 jobs:
+  audit:
+    if: inputs.report_archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check archived costs and compare pilot capacity to observed queue episodes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download run-48964659281-attempt-1 --repo "$GITHUB_REPOSITORY" \
+            -p replay-summary.zip -p replay-forecasts.zip -D archives
+          for id in 48957237964 48959883491; do
+            gh release download "run-$id-attempt-1" --repo "$GITHUB_REPOSITORY" \
+              -p SHA256SUMS -p 'external-block-*.zip' -D "archives/$id"
+          done
+          python3 scripts/service_audit.py
+      - uses: actions/upload-artifact@v4
+        with: {name: replay-audit, path: summary/, if-no-files-found: error}
   replay:
+    if: ${{ !inputs.report_archive }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
