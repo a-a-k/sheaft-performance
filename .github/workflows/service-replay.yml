@@ -1,0 +1,52 @@
+name: Retrospective WordPress service comparison
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  SHEAFT_REVISION: b4c70253726f53912730269a77d85d5210ec6d41
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: MB3R-Lab/Sheaft
+          ref: ${{ env.SHEAFT_REVISION }}
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with: {go-version-file: upstream/go.mod, cache: false}
+      - name: Check the queue invariants and build the extension
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_*.py' -v
+          bash sheaft/build.sh
+          cp build/sheaft-load .
+      - uses: actions/upload-artifact@v4
+        with: {name: replay-build, path: build/, if-no-files-found: error}
+      - name: Read the existing pilot measurements
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in 48957237964 48959883491; do
+            gh release download "run-$id-attempt-1" --repo "$GITHUB_REPOSITORY" \
+              -p SHA256SUMS -p 'pilot-block-*.zip' -D "archives/$id"
+          done
+      - name: Fit from pilots and measure all methods on one logical CPU
+        run: python3 scripts/service_replay.py predict
+      - uses: actions/upload-artifact@v4
+        with: {name: replay-forecasts, path: replay/, if-no-files-found: error}
+      - name: Fetch the original client logs and recount outcomes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in 48957237964 48959883491; do
+            gh release download "run-$id-attempt-1" --repo "$GITHUB_REPOSITORY" \
+              -p 'external-block-*.zip' -D "archives/$id"
+          done
+          python3 scripts/service_replay.py score
+      - uses: actions/upload-artifact@v4
+        with: {name: replay-summary, path: summary/, if-no-files-found: error}

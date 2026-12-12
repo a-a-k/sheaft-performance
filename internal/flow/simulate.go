@@ -31,6 +31,7 @@ type station struct {
 	queue                fifo
 	law                  sampler
 	bands                []serviceBand
+	nextStart            float64
 }
 type engine struct {
 	c           Config
@@ -50,6 +51,9 @@ type engine struct {
 }
 
 func Run(c Config) (Result, error) {
+	if c.Pacing != nil {
+		return Result{}, fmt.Errorf("a start limit requires RunLoad")
+	}
 	if c.Mode == "sheaft" || c.Mode == "grouped" {
 		return Result{}, fmt.Errorf("mode %s requires a load profile", c.Mode)
 	}
@@ -163,7 +167,13 @@ func (e *engine) pump(node int, t int64) {
 		}
 		if w.n == 1 || s.law.law.Kind == "constant" {
 			e.res.ServiceDraws++
-			e.calendar.add(t+s.law.draw(), node, w)
+			start := t
+			if e.c.Pacing != nil && node < e.c.Branches {
+				// FIFO and one slot let us reserve the next start now. The
+				// previous DB reply has already released this branch.
+				start = e.c.Pacing.reserve(&s.nextStart, t, e.c.Branches)
+			}
+			e.calendar.add(start+s.law.draw(), node, w)
 		} else if e.load != nil {
 			e.transfer(node, t, w)
 		} else {

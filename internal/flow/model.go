@@ -15,22 +15,23 @@ type Law struct {
 }
 
 type Config struct {
-	Mode     string   `json:"mode"`
-	Arrival  string   `json:"arrival"`
-	Rate     float64  `json:"rate"`
-	Phase    *float64 `json:"phase,omitempty"`
-	Duration int64    `json:"duration_us"`
-	Warm     int64    `json:"warm_us"`
-	Delta    int64    `json:"delta_us"`
-	Bin      int64    `json:"bin_us"`
-	Branches int      `json:"branches"`
-	Slots    int      `json:"slots_per_branch"`
-	DBSlots  int      `json:"db_slots"`
-	Limit    int      `json:"outstanding_limit_per_branch"`
-	Deadline int64    `json:"deadline_us"`
-	App      Law      `json:"app"`
-	DB       Law      `json:"db"`
-	Seed     uint64   `json:"seed"`
+	Mode     string      `json:"mode"`
+	Arrival  string      `json:"arrival"`
+	Rate     float64     `json:"rate"`
+	Phase    *float64    `json:"phase,omitempty"`
+	Duration int64       `json:"duration_us"`
+	Warm     int64       `json:"warm_us"`
+	Delta    int64       `json:"delta_us"`
+	Bin      int64       `json:"bin_us"`
+	Branches int         `json:"branches"`
+	Slots    int         `json:"slots_per_branch"`
+	DBSlots  int         `json:"db_slots"`
+	Limit    int         `json:"outstanding_limit_per_branch"`
+	Deadline int64       `json:"deadline_us"`
+	App      Law         `json:"app"`
+	DB       Law         `json:"db"`
+	Seed     uint64      `json:"seed"`
+	Pacing   *StartLimit `json:"start_limit,omitempty"`
 	// Used by deterministic conformance cases. Time zero is the start of warmup.
 	Times []int64 `json:"times_us,omitempty"`
 }
@@ -50,6 +51,14 @@ func (c Config) Validate() error {
 	}
 	if c.Phase != nil && (*c.Phase < 0 || *c.Phase >= 1 || c.Arrival != "regular") {
 		return fmt.Errorf("phase must be in [0,1) for periodic arrivals")
+	}
+	if c.Pacing != nil {
+		if c.Slots != 1 {
+			return fmt.Errorf("start limit requires one app slot per branch")
+		}
+		if err := c.Pacing.validate(); err != nil {
+			return err
+		}
 	}
 	for i, t := range c.Times {
 		if t < 0 || (i > 0 && t < c.Times[i-1]) {
