@@ -10,6 +10,11 @@ export SHEAFT_LOAD_MODEL="$PWD/stand/sheaft/model.json"
 cd upstream
 go mod edit -require=gonum.org/v1/gonum@v0.16.0
 go mod download gonum.org/v1/gonum
+cp LICENSE ../build/LICENSE-Sheaft
+for module in gonum.org/v1/gonum gopkg.in/yaml.v3; do
+  directory=$(go mod download -json "$module" | jq -er '.Dir')
+  cp "$directory/LICENSE" "../build/LICENSE-${module##*/}"
+done
 go test -tags sheaft -count=1 -v ./internal/flow | tee ../build/queues.txt
 go test -tags sheaft -count=1 -v -run '^TestPerformance' ./internal/simulation | tee ../build/graph.txt
 go build -tags sheaft -trimpath -o ../build/sheaft-load ./cmd/sheaft-load

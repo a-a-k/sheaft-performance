@@ -1,0 +1,50 @@
+name: Score the frozen Sheaft load forecasts
+on:
+  workflow_dispatch:
+    inputs:
+      stand_run:
+        description: Completed four-scenario WordPress run
+        required: true
+        default: '48957237964'
+      forecast_run:
+        description: Sheaft load comparison built from the same seven pilots
+        required: true
+        default: '48959222443'
+permissions:
+  actions: read
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    env:
+      STAND_RUN: ${{ inputs.stand_run }}
+      FORECAST_RUN: ${{ inputs.forecast_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.forecast_run }}
+          pattern: 'load-predictions-*'
+          path: predictions
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.stand_run }}
+          pattern: 'pilot-block-*'
+          path: pilots
+      - name: Record the pilot-only interpolation before opening the client logs
+        run: python3 scripts/score_load.py baseline
+      - uses: actions/upload-artifact@v4
+        with: {name: linear, path: linear/, if-no-files-found: error}
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.stand_run }}
+          pattern: 'external-block-*'
+          path: controls
+          merge-multiple: true
+      - name: Recount client outcomes and score the original predictions
+        run: python3 scripts/score_load.py score
+      - uses: actions/upload-artifact@v4
+        with: {name: external-summary, path: summary/, if-no-files-found: error}
