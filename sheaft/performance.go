@@ -18,6 +18,11 @@ import (
 // LoadRoutes resolves the same synchronous paths and success predicate as
 // Sheaft's artifact analysis. Each supported path holds PHP until the DB reply.
 func LoadRoutes(path, endpoint string) ([][]string, error) {
+	return loadSynchronousPaths(path, endpoint, 4)
+}
+
+// In the diploma profile WordPress includes the database service time.
+func loadSynchronousPaths(path, endpoint string, depth int) ([][]string, error) {
 	loaded, err := artifact.Load(path)
 	if err != nil {
 		return nil, err
@@ -34,10 +39,10 @@ func LoadRoutes(path, endpoint string) ([][]string, error) {
 	apps := make(map[string]bool)
 	for _, route := range plan.DiagnosticPaths {
 		nodes := route.Services
-		if len(nodes) != 4 || len(route.EdgeIDs) != 3 || apps[nodes[2]] {
-			return nil, fmt.Errorf("expected separate proxy, app and shared DB routes, got %v", nodes)
+		if len(nodes) != depth || len(route.EdgeIDs) != depth-1 || apps[nodes[2]] {
+			return nil, fmt.Errorf("invalid synchronous load route %v", nodes)
 		}
-		if len(routes) > 0 && nodes[3] != routes[0][3] {
+		if depth == 4 && len(routes) > 0 && nodes[3] != routes[0][3] {
 			return nil, fmt.Errorf("this profile requires a single shared database")
 		}
 		for _, id := range route.EdgeIDs {
