@@ -98,7 +98,7 @@ def simpy(folder, n, seed, taped=False):
 
         def inject(request_settings, system, shared_data, **kw):
             i = 0
-            for t in range(0, LIMIT, 1000):
+            for t in range(0, request_settings.step_time*len(request_settings.new_users_per_step), 1000):
                 while i < len(arrivals) and arrivals[i] < t+1000:
                     user = stand.User(shared_data=shared_data, service=system, timeout=request_settings.timeout,
                                       name="user", request_time=lambda: 0)
@@ -123,6 +123,10 @@ def execute(folder, n, engine, seed, law=None, actual=None, horizon=LIMIT):
         law = wp[0]["process_time"]
     for item in wp:
         item["process_time"] = law
+    if actual is not None:
+        if engine == "original":
+            raise ValueError("custom arrival times require the controlled source")
+        cfg["request_settings"].update(step_time=horizon, new_users_per_step=[1])
     write_json(folder/"settings.json", cfg)
     if engine != "original":
         if actual is None:
@@ -140,7 +144,9 @@ def execute(folder, n, engine, seed, law=None, actual=None, horizon=LIMIT):
     cmd = ([sys.executable, __file__, engine, str(n), str(seed), str(folder)]
            if engine in ("simpy","original") else [BINARY])
     ready = time.perf_counter()
-    result = subprocess.run(["/usr/bin/time", "-f", "%U %S %M", "-o", str(folder/"usage"), *cmd],
+    timer = (["/usr/bin/time", "-f", "%U %S %M", "-o", str(folder/"usage")]
+             if Path("/usr/bin/time").exists() else [])
+    result = subprocess.run([*timer, *cmd],
                             text=True, input=json.dumps(req), stdout=subprocess.PIPE, check=True, timeout=420)
     returned = time.perf_counter()
     detail = (json.loads((folder/"native.json").read_bytes()) if engine in ("original","simpy")
@@ -152,10 +158,10 @@ def execute(folder, n, engine, seed, law=None, actual=None, horizon=LIMIT):
     diagnostic = inspect_start_order(log)
     write_json(folder/"thresholds.json", dict(legacy=legacy, **diagnostic))
     done = time.perf_counter()
-    cpu_u, cpu_s, rss = map(float,(folder/"usage").read_text().split())
+    cpu_u, cpu_s, rss = map(float,(folder/"usage").read_text().split()) if timer else (None,None,None)
     return dict(method=engine, branches=n, seed=seed, law=law, legacy=legacy, **diagnostic,
                 input_s=ready-start, call_s=returned-ready, score_s=done-returned, wall_s=done-start,
-                child_cpu_s=cpu_u+cpu_s, peak_kib=rss, detail=detail)
+                child_cpu_s=cpu_u+cpu_s if timer else None, peak_kib=rss, detail=detail)
 
 
 def outcomes(path):
