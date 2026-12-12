@@ -1,0 +1,53 @@
+name: Isolate arrival batching in the Sheaft load comparison
+on:
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+env:
+  MEASURED_SHA: 2b3c941164bbee593bf479f95df6e470b7ff71b0
+  MEASURED_RUN: '48959222443'
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        block: [1,2,3,4,5,6,7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.MEASURED_SHA }}
+          path: measured
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with: {go-version: '1.26.2', cache: false}
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.MEASURED_RUN }}
+          name: load-predictions-${{ matrix.block }}
+          path: archive
+      - name: Verify the original DES results and replay individual requests at the group arrival times
+        run: |
+          export RECORDED_ROWS="$PWD/archive/raw.jsonl"
+          export DIAGNOSTIC_ROWS="$PWD/clock.jsonl"
+          cp internal/flow/arrival_clock_test.go measured/internal/flow/
+          cd measured
+          test "$(git rev-parse HEAD)" = "$MEASURED_SHA"
+          git diff --exit-code HEAD -- internal/flow
+          go test -tags clockdiagnostic -run '^TestArrivalClock$' -v -count=1 ./internal/flow
+      - uses: actions/upload-artifact@v4
+        with: {name: 'arrival-clock-${{ matrix.block }}', path: clock.jsonl, if-no-files-found: error}
+  report:
+    needs: replay
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'arrival-clock-*', path: inputs}
+      - run: python3 scripts/arrival_clock.py
+      - uses: actions/upload-artifact@v4
+        with: {name: arrival-summary, path: summary/, if-no-files-found: error}
