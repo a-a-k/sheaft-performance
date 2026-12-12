@@ -21,12 +21,15 @@ def schedule(n):
     records = json.loads(re.search(r"var container_requests = unpack\((.+?)\);", report)[1])
     t0 = records[0][0]
     rates = [0] * (records[-1][0] - t0 + 1)
-    for stamp, (_, _, total) in records:
+    for stamp, (total, ko, ok) in records:
+        assert ko+ok == total
         rates[stamp - t0] = total
     while rates and not rates[-1]:
         rates.pop()
-    count = json.loads((source/"js/global_stats.json").read_bytes())["numberOfRequests"]["total"]
-    assert sum(rates) == int(count) == 120300 and min(rates) >= 0
+    counts = json.loads((source/"js/global_stats.json").read_bytes())["numberOfRequests"]
+    for i, label in enumerate(("total","ko","ok")):
+        assert sum(values[i] for _,values in records)==int(counts[label]), label
+    assert sum(rates) == int(counts["total"]) == 120300 and min(rates) >= 0
     return rates
 
 
