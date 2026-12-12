@@ -32,6 +32,8 @@ jobs:
           cache-dependency-path: stand/gatling/pom.xml
       - run: bash stand/prepare.sh
       - name: Start the local WordPress stack
+        env:
+          COMPOSE_PROJECT_NAME: ninepilot
         run: |
           export BENCH_DB_PASSWORD=$(openssl rand -hex 20)
           echo "::add-mask::$BENCH_DB_PASSWORD"
@@ -39,6 +41,8 @@ jobs:
           export PERFQA_RESULTS="$GITHUB_WORKSPACE/site"
           bash stand/start.sh
       - name: Measure only one active backend
+        env:
+          COMPOSE_PROJECT_NAME: ninepilot
         run: python3 scripts/nine_stand.py 1
       - uses: actions/upload-artifact@v4
         if: always()
@@ -52,10 +56,19 @@ jobs:
             site/1/*.origin
             site/host.txt
             site/images.env
-      - name: Drain and measure two active backends on the same VM
+      - name: Isolate the second ramp from the first PHP and proxy queues
         run: |
-          sleep 60
-          python3 scripts/nine_stand.py 2
+          docker compose -p ninepilot -f stand/compose.yml stop -t 5
+          test -z "$(docker compose -p ninepilot -f stand/compose.yml ps -q)"
+          export COMPOSE_PROJECT_NAME=ninecontrol
+          export PERFQA_RESULTS="$GITHUB_WORKSPACE/second"
+          bash stand/start.sh
+          diff -u site/images.env second/images.env
+          diff -u site/host.txt second/host.txt || true
+      - name: Measure both active backends on the same VM
+        env:
+          COMPOSE_PROJECT_NAME: ninecontrol
+        run: python3 scripts/nine_stand.py 2
       - uses: actions/upload-artifact@v4
         if: always()
         with:

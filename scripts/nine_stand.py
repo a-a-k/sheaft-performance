@@ -1,5 +1,6 @@
 """Replay only the observed arrival counts, never targeting a remote site."""
 from collections import Counter
+import csv
 import gzip
 import json
 import os
@@ -43,10 +44,22 @@ def configure(n, out):
     cfg.write_text(cfg_text)
     (out/"haproxy.cfg").write_text(cfg_text)
     subprocess.run([*COMPOSE, "up", "-d", "--no-deps", "--force-recreate", "haproxy"], check=True)
-    subprocess.run(["curl", "-fsS", "--retry", "30", "--retry-all-errors", "--retry-delay", "1",
-                    "http://127.0.0.1:18080/", "-o", "/dev/null"], check=True)
+    for _ in range(4*n):
+        subprocess.run(["curl", "-fsS", "--retry", "15", "--retry-all-errors", "--retry-delay", "1",
+                        "--max-time","6","http://127.0.0.1:18080/", "-o", "/dev/null"], check=True)
     with urllib.request.urlopen("http://127.0.0.1:18404/stats;csv", timeout=4) as response:
         (out / "before.csv").write_bytes(response.read())
+    stats = backend_stats(out/"before.csv")
+    for key in ("a","b")[:n]:
+        assert int(stats[key]["hrsp_2xx"])>=4, (key, stats[key])
+        assert int(stats[key]["scur"])==0 and int(stats[key]["qcur"])==0
+    if n==1:
+        assert stats["b"]["status"]=="MAINT" and int(stats["b"]["stot"])==0
+
+
+def backend_stats(path):
+    return {r["svname"]:r for r in csv.DictReader(path.read_text().lstrip("# ").splitlines())
+            if r["pxname"]=="web"}
 
 
 def measure(n):
@@ -73,16 +86,21 @@ def measure(n):
     wall = time.perf_counter() - start
     with urllib.request.urlopen("http://127.0.0.1:18404/stats;csv", timeout=4) as response:
         (out / "after.csv").write_bytes(response.read())
+    before,after=backend_stats(out/"before.csv"),backend_stats(out/"after.csv")
+    successes={k:int(after[k]["hrsp_2xx"])-int(before[k]["hrsp_2xx"]) for k in ("a","b")}
+    print("Backend 2xx increments", successes, flush=True)
     with gzip.open(out/"clients.tsv.gz", "wb") as gz:
         gz.write(log.read_bytes())
     rows = [tuple(map(int, line.split())) for line in log.read_text().splitlines()]
     assert len(rows) == sum(rates) and all(x[2] >= 0 for x in rows)
     good = [x[2] for x in rows if x[3]]
     result = dict(replicas=n, starts=len(rows), ok=len(good), p95_us=percentile(good, .95),
+                  backend_successes=successes, project=os.environ.get("COMPOSE_PROJECT_NAME"),
                   status=dict(Counter(x[4] for x in rows)), last_start_us=max(x[1] for x in rows),
                   boot=runner_boot(), seconds=wall, sha=os.environ["GITHUB_SHA"], run=os.environ["GITHUB_RUN_ID"])
     write_json(out/"site.json", result)
     print(result)
+    assert successes["a"]>0 and (successes["b"]>0)==(n==2)
 
 
 if __name__ == "__main__":
