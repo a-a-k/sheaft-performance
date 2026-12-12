@@ -1,11 +1,17 @@
 name: Ninevskiy paired WordPress ramp
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Hosted Linux VM, kept fixed for both ramps
+        type: choice
+        options: [ubuntu-24.04, ubuntu-24.04-arm]
+        default: ubuntu-24.04
 permissions:
   contents: read
 jobs:
   ramp:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
