@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="416" viewBox="0 0 1000 416" role="img" aria-labelledby="title description">
+  <title id="title">На второй минуте p95 превысил секунду и вернулся в пределы SLO на шестой</title>
+  <desc id="description">Первая машина, WordPress, запуск GitHub Actions 48959883491. Клиентский p95 в миллисекундах по минутам измерения равен 52, 1412, 2156, 1771, 1317, 163, 94, 37, 35, 35. За всё окно p95 составил 1809 миллисекунд при прогнозе 42 миллисекунды.</desc>
+  <rect width="1000" height="416" fill="#f7fafc" rx="12"/>
+  <g font-family="Segoe UI, DejaVu Sans, sans-serif" fill="#132c42">
+    <text x="34" y="40" font-size="22" font-weight="bold">WordPress · p95 времени ответа по минутам</text>
+    <text x="34" y="69" font-size="16" fill="#405369">Машина 1 · 47,994 запроса/с · 28 795 успешных ответов</text>
+    <g font-size="15" fill="#405369" text-anchor="end">
+      <path d="M104 120H960 M104 170H960 M104 270H960 M104 320H960" fill="none" stroke="#cedae3"/>
+      <text x="93" y="125">2 000 мс</text>
+      <text x="93" y="175">1 500</text>
+      <text x="93" y="225" fill="#962e10" font-weight="bold">1 000</text>
+      <text x="93" y="275">500</text>
+      <text x="93" y="325">0</text>
+    </g>
+    <g font-size="16" text-anchor="middle">
+      <g>
+        <title>Минута 1. Дольше секунды ждали 0 из 2880</title>
+        <rect x="120" y="314.762" width="50" height="5.238" fill="#176882"/>
+        <text x="145" y="304.76" font-weight="bold">52</text>
+        <text x="145" y="348" fill="#405369">1</text>
+      </g>
+      <g>
+        <title>Минута 2. Дольше секунды ждали 914 из 2880</title>
+        <rect x="205" y="178.752" width="50" height="141.248" fill="#bd4820"/>
+        <text x="230" y="168.75" font-weight="bold">1 412</text>
+        <text x="230" y="348" fill="#405369">2</text>
+      </g>
+      <g>
+        <title>Минута 3. Дольше секунды ждали 2879 из 2879</title>
+        <rect x="290" y="104.359" width="50" height="215.641" fill="#bd4820"/>
+        <text x="315" y="94.36" font-weight="bold">2 156</text>
+        <text x="315" y="348" fill="#405369">3</text>
+      </g>
+      <g>
+        <title>Минута 4. Дольше секунды ждали 2865 из 2880</title>
+        <rect x="375" y="142.858" width="50" height="177.142" fill="#bd4820"/>
+        <text x="400" y="132.86" font-weight="bold">1 771</text>
+        <text x="400" y="348" fill="#405369">4</text>
+      </g>
+      <g>
+        <title>Минута 5. Дольше секунды ждали 477 из 2879</title>
+        <rect x="460" y="188.283" width="50" height="131.717" fill="#bd4820"/>
+        <text x="485" y="178.28" font-weight="bold">1 317</text>
+        <text x="485" y="348" fill="#405369">5</text>
+      </g>
+      <g>
+        <title>Минута 6. Дольше секунды ждали 0 из 2880</title>
+        <rect x="545" y="303.741" width="50" height="16.259" fill="#176882"/>
+        <text x="570" y="293.74" font-weight="bold">163</text>
+        <text x="570" y="348" fill="#405369">6</text>
+      </g>
+      <g>
+        <title>Минута 7. Дольше секунды ждали 0 из 2880</title>
+        <rect x="630" y="310.608" width="50" height="9.392" fill="#176882"/>
+        <text x="655" y="300.61" font-weight="bold">94</text>
+        <text x="655" y="348" fill="#405369">7</text>
+      </g>
+      <g>
+        <title>Минута 8. Дольше секунды ждали 0 из 2879</title>
+        <rect x="715" y="316.291" width="50" height="3.709" fill="#176882"/>
+        <text x="740" y="306.29" font-weight="bold">37</text>
+        <text x="740" y="348" fill="#405369">8</text>
+      </g>
+      <g>
+        <title>Минута 9. Дольше секунды ждали 0 из 2880</title>
+        <rect x="800" y="316.466" width="50" height="3.534" fill="#176882"/>
+        <text x="825" y="306.47" font-weight="bold">35</text>
+        <text x="825" y="348" fill="#405369">9</text>
+      </g>
+      <g>
+        <title>Минута 10. Дольше секунды ждали 0 из 2878</title>
+        <rect x="885" y="316.481" width="50" height="3.519" fill="#176882"/>
+        <text x="910" y="306.48" font-weight="bold">35</text>
+        <text x="910" y="348" fill="#405369">10</text>
+      </g>
+    </g>
+    <text x="93" y="348" text-anchor="end" font-size="15" fill="#405369">Минута</text>
+    <path d="M104 220H702" stroke="#fff" stroke-width="3" stroke-dasharray="6 5"/>
+    <path d="M104 220H702" stroke="#962e10" stroke-width="1.6" stroke-dasharray="6 5"/>
+    <text x="717" y="225" font-size="16" fill="#962e10" font-weight="bold">Порог SLO · 1 секунда</text>
+    <path d="M34 369H966" stroke="#cedae3"/>
+    <text x="34" y="398" font-size="17" font-weight="bold">p95 за все 10 минут</text>
+    <text x="320" y="398" font-size="17">Прогноз 42,3 мс</text>
+    <text x="641" y="398" font-size="17" font-weight="bold" fill="#962e10">Измерение 1 808,9 мс</text>
+  </g>
+</svg>
