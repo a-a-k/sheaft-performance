@@ -7,7 +7,7 @@ import sys
 import time
 
 from series import block, setup, synthetic
-from stand import schedule, write_json
+from stand import runner_boot, schedule, write_json
 
 METHODS = {"sheaft": "Sheaft research extension, grouped service",
            "grouped": "direct queue, same grouped service", "des": "individual-event DES"}
@@ -49,7 +49,7 @@ def calibrated(cal):
     return dict(synthetic(1,.95), phase=0, app=app, db=cal["db"])
 
 
-def run(bid, source_run):
+def run(bid, source_run, prospective=False):
     out = Path("results")
     setup(out, "cmd/sheaft-load", binary=BINARY, package="Sheaft/internal/simulation + internal/flow", methods=METHODS)
     start = time.perf_counter()
@@ -57,21 +57,25 @@ def run(bid, source_run):
     cal = json.loads(raw)
     if not cal["saturated"] or cal["run"] != source_run or not cal["runner_boot_id"]:
         raise ValueError("missing local pilot for this control run")
+    if prospective and (cal["runner_boot_id"] != runner_boot() or source_run != os.environ["GITHUB_RUN_ID"]):
+        raise ValueError("prospective forecast must run on the pilot VM in the current workflow")
     params = calibrated(cal)
     write_json(out/"input.json", dict(block=bid, calibration=cal, common_parameters=params,
         pilot_sha256=hashlib.sha256(raw).hexdigest(), model_sha256=hashlib.sha256(MODEL.read_bytes()).hexdigest(),
-        upstream=os.environ["SHEAFT_REVISION"], preparation_seconds=time.perf_counter()-start))
+        upstream=os.environ["SHEAFT_REVISION"], prospective=prospective, preparation_seconds=time.perf_counter()-start))
     primary = [(5,10)]
     sensitivity = [(1,1),(1,10),(1,50),(5,10),(10,10)]
-    for scenario in ("0.95", "0.50", "1.10", "boundary"):
+    scenarios = ("0.95",) if prospective else ("0.95", "0.50", "1.10", "boundary")
+    for scenario in scenarios:
         for rate, seconds, warm in schedule(cal, scenario):
             config = dict(params, rate=rate, warm_us=warm*1_000_000, duration_us=(seconds-warm)*1_000_000)
             measure(out,config,rate/cal["C"],bid,1,scenario,primary if scenario=="boundary" else sensitivity)
-    for scale in (1,10,100):
-        grids = [(1,10),(5,10),(10,10)] if scale == 100 else primary
-        measure(out,synthetic(scale,.95),.95,bid,scale,"synthetic",grids)
+    if not prospective:
+        for scale in (1,10,100):
+            grids = [(1,10),(5,10),(10,10)] if scale == 100 else primary
+            measure(out,synthetic(scale,.95),.95,bid,scale,"synthetic",grids)
     (out/"resources.tmp").unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
-    run(int(sys.argv[1]), sys.argv[2])
+    run(int(sys.argv[1]), sys.argv[2], prospective="--prospective" in sys.argv[3:])

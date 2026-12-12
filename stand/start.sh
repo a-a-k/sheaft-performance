@@ -5,14 +5,22 @@ cd "$(dirname "$0")"
 out=${PERFQA_RESULTS:-../results}
 mkdir -p "$out"
 dc=(docker compose -f compose.yml)
-"${dc[@]}" up -d db wp1
+start_services() {
+  # A registry timeout before measurement can be retried on the same VM.
+  for delay in 3 10; do
+    if "${dc[@]}" up -d "$@"; then return 0; fi
+    sleep "$delay"
+  done
+  "${dc[@]}" up -d "$@"
+}
+start_services db wp1
 for i in {1..120}; do
   if "${dc[@]}" exec -T db healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1 &&
      "${dc[@]}" exec -T wp1 test -s /var/www/html/wp-config.php; then break; fi
   sleep 1
 done
 "${dc[@]}" exec -T wp1 php < install.php > /dev/null
-"${dc[@]}" up -d wp2 nginx1 nginx2 haproxy
+start_services wp2 nginx1 nginx2 haproxy
 curl -fsS --retry 25 --retry-all-errors --retry-delay 1 http://127.0.0.1:18080/ -o /tmp/perfqa-home
 if ! grep -qi 'PerfQA' /tmp/perfqa-home; then echo "WordPress installation check failed"; exit 1; fi
 for pair in 'wp1 WP_IMAGE' 'nginx1 NGINX_IMAGE' 'haproxy HAPROXY_IMAGE' 'db DB_IMAGE'; do

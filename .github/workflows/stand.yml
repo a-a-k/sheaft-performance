@@ -1,15 +1,33 @@
 name: WordPress external validation
 on:
   workflow_dispatch:
+    inputs:
+      sheaft_primary:
+        description: Freeze Sheaft, direct queue, DES and pilot interpolation before the 0.95 C control
+        type: boolean
+        default: false
 permissions:
   contents: read
+env:
+  SHEAFT_REVISION: b4c70253726f53912730269a77d85d5210ec6d41
 jobs:
   analytical:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
+        if: ${{ !inputs.sheaft_primary }}
         with: {go-version: '1.23.12', cache: false}
+      - uses: actions/checkout@v4
+        if: inputs.sheaft_primary
+        with:
+          repository: MB3R-Lab/Sheaft
+          ref: ${{ env.SHEAFT_REVISION }}
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        if: inputs.sheaft_primary
+        with: {go-version-file: upstream/go.mod, cache: false}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -17,12 +35,19 @@ jobs:
           cache: maven
           cache-dependency-path: stand/gatling/pom.xml
       - run: go test -count=1 -v ./...
+        if: ${{ !inputs.sheaft_primary }}
       - run: python3 -m unittest discover -s scripts -p test_stand_summary.py -v
       - name: Compile and exercise the Gatling client before offline measurement
         run: bash stand/prepare.sh
       - run: go build -trimpath -o flow ./cmd/flow
+        if: ${{ !inputs.sheaft_primary }}
+      - run: bash sheaft/build.sh
+        if: inputs.sheaft_primary
       - uses: actions/upload-artifact@v4
-        with: {name: flow-linux, path: flow}
+        with:
+          name: flow-linux
+          path: ${{ inputs.sheaft_primary && 'build/' || 'flow' }}
+          if-no-files-found: error
   images:
     needs: analytical
     runs-on: ubuntu-24.04
@@ -78,6 +103,7 @@ jobs:
         if: always()
         with: {name: 'pilot-block-${{ matrix.block }}', path: pilot/, if-no-files-found: warn}
       - name: Freeze the order and all four forecasts before any control run
+        if: ${{ !inputs.sheaft_primary }}
         run: |
           chmod +x flow
           mkdir -p frozen
@@ -86,9 +112,22 @@ jobs:
             python3 scripts/stand.py predict --scenario "$scenario" --block "$BLOCK" --same-runner
             mv results/predictions "frozen/forecasts-$scenario-$BLOCK"
           done < "frozen/order-$BLOCK.txt"
+      - name: Freeze the Sheaft extension, direct queue, DES and pilot-only estimates
+        if: inputs.sheaft_primary
+        run: |
+          chmod +x sheaft-load
+          python3 scripts/load_profile.py "$BLOCK" "$GITHUB_RUN_ID" --prospective
+          python3 scripts/score_load.py baseline --prospective
+          mkdir -p frozen
+          echo 0.95 > "frozen/order-$BLOCK.txt"
+          cp "frozen/order-$BLOCK.txt" results/
       - uses: actions/upload-artifact@v4
+        if: inputs.sheaft_primary
+        with: {name: 'load-predictions-${{ matrix.block }}', path: results/, if-no-files-found: error}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.sheaft_primary }}
         with: {name: 'forecasts-block-${{ matrix.block }}', path: frozen/, if-no-files-found: error}
-      - name: Observe the four control scenarios on fresh sites on the same VM
+      - name: Observe the frozen control schedule on fresh sites on the same VM
         run: |
           mapfile -t order < "frozen/order-$BLOCK.txt"
           for scenario in "${order[@]}"; do
@@ -109,9 +148,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: {pattern: 'external-block-*', path: inputs, merge-multiple: true}
+        with:
+          pattern: 'external-block-*'
+          path: ${{ inputs.sheaft_primary && 'controls' || 'inputs' }}
+          merge-multiple: true
       - uses: actions/download-artifact@v4
+        if: ${{ !inputs.sheaft_primary }}
         with: {pattern: 'forecasts-block-*', path: inputs, merge-multiple: true}
       - run: python3 scripts/stand_summary.py inputs --same-runner
+        if: ${{ !inputs.sheaft_primary }}
+      - uses: actions/download-artifact@v4
+        if: inputs.sheaft_primary
+        with: {pattern: 'load-predictions-*', path: predictions}
+      - run: python3 scripts/score_load.py score --prospective
+        if: inputs.sheaft_primary
+        env:
+          STAND_RUN: ${{ github.run_id }}
+          FORECAST_RUN: ${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         with: {name: external-summary, path: summary/}
