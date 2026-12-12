@@ -203,7 +203,10 @@ func (p *NinePlan) Solve(arrivals, draws []int) ([]NineOutcome, NineResult, erro
 			// while the successful response is traveling back to the client.
 			q.active, q.free, q.order = i, t+draws[res.Draws]+2, res.Draws
 			res.Draws++
-			if q.free <= rows[i].End {
+			// A zero-time service starting at the client deadline is
+			// dispatched after the timeout callback. Both responses arrive
+			// at the same time, so the already scheduled KO wins that tie.
+			if q.free < rows[i].End || (q.free == rows[i].End && draws[q.order] > 0) {
 				rows[i].End, rows[i].OK, rows[i].tie = q.free, true, q.order
 				// A zero-length draw schedules the service event at the
 				// current tick, behind the already pending client timeout.
