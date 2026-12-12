@@ -26,6 +26,7 @@ public class FrontPage extends Simulation {
         String[] rates = System.getenv("PERF_RATES").split(",");
         int seconds = Integer.parseInt(System.getenv("PERF_SECONDS"));
         int gap = Integer.parseInt(System.getenv("PERF_GAP"));
+        boolean ramp = "true".equals(System.getenv("NINE_RAMP"));
         var populations = new ArrayList<PopulationBuilder>();
         for (int i=0; i<rates.length; ++i) {
             final int phase = i;
@@ -47,6 +48,16 @@ public class FrontPage extends Simulation {
                         s.contains("statusCode") ? s.getInt("statusCode") : 0);
                     return s;
                 });
+            if (ramp) {
+                var steps = new ArrayList<OpenInjectionStep>();
+                for (String raw : rates) {
+                    int n = Integer.parseInt(raw);
+                    if (n == 0) steps.add(nothingFor(Duration.ofSeconds(1)));
+                    else steps.add(constantUsersPerSec(n).during(Duration.ofSeconds(1)));
+                }
+                populations.add(users.injectOpen(steps));
+                break;
+            }
             populations.add(users.injectOpen(nothingFor(Duration.ofSeconds((long)i*(seconds+gap))),
                 constantUsersPerSec(Double.parseDouble(rates[i])).during(Duration.ofSeconds(seconds))));
         }

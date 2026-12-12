@@ -1,0 +1,64 @@
+name: Ninevskiy paired WordPress ramp
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ramp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: NinevskiyK/diploma
+          ref: 536e96eb67150d00a8326f05bdba9cfb9ff83dad
+          path: diploma
+          persist-credentials: false
+          sparse-checkout: exps/predict_ability
+      - name: Verify both schedules from the published request charts
+        run: python3 scripts/nine_stand.py check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: stand/gatling/pom.xml
+      - run: bash stand/prepare.sh
+      - name: Start the local WordPress stack
+        run: |
+          export BENCH_DB_PASSWORD=$(openssl rand -hex 20)
+          echo "::add-mask::$BENCH_DB_PASSWORD"
+          echo "BENCH_DB_PASSWORD=$BENCH_DB_PASSWORD" >> "$GITHUB_ENV"
+          export PERFQA_RESULTS="$GITHUB_WORKSPACE/site"
+          bash stand/start.sh
+      - name: Measure only one active backend
+        run: python3 scripts/nine_stand.py 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nine-site-1
+          path: |
+            site/1/*.gz
+            site/1/*.json
+            site/1/*.csv
+            site/1/*.cfg
+            site/1/*.origin
+            site/host.txt
+            site/images.env
+      - name: Drain and measure two active backends on the same VM
+        run: |
+          sleep 60
+          python3 scripts/nine_stand.py 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nine-site-2
+          path: |
+            site/2/*.gz
+            site/2/*.json
+            site/2/*.csv
+            site/2/*.cfg
+            site/2/*.origin
+            site/host.txt
+            site/images.env
