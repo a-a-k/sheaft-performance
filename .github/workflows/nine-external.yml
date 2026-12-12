@@ -1,13 +1,13 @@
 name: Ninevskiy locked transfer in Sheaft
 on:
   workflow_run:
-    workflows: ['Ninevskiy paired WordPress ramp', 'Ninevskiy archived and fresh Optuna transfer']
+    workflows: ['Ninevskiy paired WordPress ramp', 'Ninevskiy archived and fresh Optuna transfer', 'Ninevskiy paired SimPy and Sheaft']
     types: [completed]
     branches: [main]
   workflow_dispatch:
     inputs:
       source:
-        description: ID of completed paired stand or Optuna workflow
+        description: ID of completed paired simulation, stand or Optuna workflow
         required: true
 permissions:
   contents: read
@@ -33,6 +33,7 @@ jobs:
           case "$(jq -r .path source.json)" in
             .github/workflows/nine-stand.yml) echo "PROFILE=site" >> "$GITHUB_ENV" ;;
             .github/workflows/nine-fit.yml) echo "PROFILE=transfer" >> "$GITHUB_ENV" ;;
+            .github/workflows/nine-pair.yml) echo "PROFILE=pair" >> "$GITHUB_ENV" ;;
             *) exit 1 ;;
           esac
       - uses: actions/checkout@v4
@@ -69,6 +70,9 @@ jobs:
       - name: Run both locked Optuna laws through Sheaft
         if: env.PROFILE == 'transfer'
         run: python scripts/nine_locked.py
+      - name: Recheck all request events and order against original SimPy logs
+        if: env.PROFILE == 'pair'
+        run: python scripts/nine_verify.py
       - name: Calibrate with one server and freeze predictions for two
         if: env.PROFILE == 'site'
         run: python scripts/nine_external.py prepare

@@ -190,6 +190,12 @@ func (p *NinePlan) Solve(arrivals, draws []int) ([]NineOutcome, NineResult, erro
 			res.Draws++
 			if q.free <= rows[i].End {
 				rows[i].End, rows[i].OK, rows[i].tie = q.free, true, q.order
+				// A zero-length draw schedules the service event at the
+				// current tick, behind the already pending client timeout.
+				// Both responses then travel for the same two milliseconds.
+				if draws[q.order] == 0 {
+					rows[i].tie += 2 * n
+				}
 			}
 		}
 		for pos < n && arrivals[pos]+6 == t {
