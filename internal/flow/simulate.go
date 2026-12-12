@@ -20,12 +20,17 @@ type Result struct {
 	Events             int64    `json:"service_events"`
 	ServiceDraws       int64    `json:"service_draws"`
 	PeakCalendar       int      `json:"peak_calendar"`
+	QueueExpired       int64    `json:"queue_expired,omitempty"`
+	ServiceStarts      int64    `json:"service_starts,omitempty"`
+	GroupedStarts      int64    `json:"grouped_starts,omitempty"`
+	GroupDraws         int64    `json:"binomial_draws,omitempty"`
 }
 
 type station struct {
 	capacity, busy, next int
 	queue                fifo
 	law                  sampler
+	bands                []serviceBand
 }
 type engine struct {
 	c           Config
@@ -39,31 +44,54 @@ type engine struct {
 	windowOK    int64
 	durations   map[int64]int
 	keys        []int64
+	load        *LoadProfile
+	waiting     fifo
+	waitCount   int
 }
 
 func Run(c Config) (Result, error) {
+	if c.Mode == "sheaft" || c.Mode == "grouped" {
+		return Result{}, fmt.Errorf("mode %s requires a load profile", c.Mode)
+	}
+	return run(c, nil)
+}
+
+func run(c Config, load *LoadProfile) (Result, error) {
 	if err := c.Validate(); err != nil {
 		return Result{}, err
 	}
-	e := engine{c: c, outstanding: make([]int, c.Branches), durations: make(map[int64]int)}
+	e := engine{c: c, load: load, outstanding: make([]int, c.Branches), durations: make(map[int64]int)}
 	next := -1
 	if c.DBSlots > 0 {
 		next = c.Branches
 	}
 	for b := 0; b < c.Branches; b++ {
+		if load != nil && c.Mode == "tsfg" {
+			next = load.Next[b]
+		}
 		e.nodes = append(e.nodes, station{capacity: c.Slots, next: next, law: newSampler(c.App, c.Seed, uint64(10+b))})
 	}
 	if c.DBSlots > 0 {
 		e.nodes = append(e.nodes, station{capacity: c.DBSlots, next: -1, law: newSampler(c.DB, c.Seed, 999)})
 	}
+	if load != nil && c.Mode != "des" {
+		e.prepareBands()
+	}
 	e.res.ClientOutcomes = c.Mode != "m0"
 	src := newSource(c)
 	for a, ok := src.next(); ok; a, ok = src.next() {
 		e.through(a.at)
-		e.inject(a)
+		if load != nil {
+			e.admit(a)
+		} else {
+			e.inject(a)
+		}
 	}
 	for len(e.calendar.items) > 0 {
 		e.complete(e.calendar.pop())
+	}
+	if e.waitCount != 0 {
+		return e.res, fmt.Errorf("unfinished ingress queue")
 	}
 	for i := range e.nodes {
 		if e.nodes[i].busy != 0 || len(e.nodes[i].queue.items) != 0 {
@@ -127,9 +155,17 @@ func (e *engine) pump(node int, t int64) {
 	for s.busy < s.capacity && s.queue.head < len(s.queue.items) {
 		w := s.queue.take(s.capacity - s.busy)
 		s.busy += w.n
+		if e.load != nil {
+			e.res.ServiceStarts += int64(w.n)
+			if w.n > 1 {
+				e.res.GroupedStarts += int64(w.n)
+			}
+		}
 		if w.n == 1 || s.law.law.Kind == "constant" {
 			e.res.ServiceDraws++
 			e.calendar.add(t+s.law.draw(), node, w)
+		} else if e.load != nil {
+			e.transfer(node, t, w)
 		} else {
 			// Equal completion times from a batch become one calendar entry.
 			// Every draw uses the same service law as the per-request DES.
@@ -173,6 +209,9 @@ func (e *engine) complete(ev event) {
 		e.pump(ev.node, ev.at)
 	}
 	e.pump(w.branch, ev.at)
+	if e.waitCount > 0 {
+		e.refill(w.branch, ev.at)
+	}
 	inWindow := ev.at > e.c.Warm && ev.at <= e.c.Warm+e.c.Duration
 	if inWindow {
 		e.res.ServiceCompletions += int64(w.n)

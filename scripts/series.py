@@ -51,8 +51,9 @@ def precise(rows):
                for v, relative in zip(series, rel))
 
 
-def block(binary, out, params, factor, block_id, scale, wide, label):
-    cells = variants(wide)
+def block(binary, out, params, factor, block_id, scale, wide, label, *, cells=None):
+    if cells is None:
+        cells = variants(wide)
     samples = {k: [] for k in cells}
     rows = []
     for rep in range(9):
@@ -67,7 +68,9 @@ def block(binary, out, params, factor, block_id, scale, wide, label):
             start = time.perf_counter()
             proc = subprocess.run(["/usr/bin/time", "-f", "%U %S %M", "-o", str(metricfile), binary],
                                   input=json.dumps(config), text=True, capture_output=True,
-                                  check=True, timeout=600)
+                                  timeout=600)
+            if proc.returncode:
+                raise RuntimeError(f"{mode} failed with exit code {proc.returncode}: {proc.stderr}")
             seconds = time.perf_counter() - start
             user, system, rss = map(float, metricfile.read_text().split())
             result = json.loads(proc.stdout)
@@ -82,7 +85,7 @@ def block(binary, out, params, factor, block_id, scale, wide, label):
     return rows
 
 
-def setup(out, entrypoint="cmd/flow"):
+def setup(out, entrypoint="cmd/flow", *, binary="./flow", package="internal/flow", methods=METHOD_NAMES):
     import resource  # Only the Linux measurement process sets a memory limit.
 
     out.mkdir(parents=True, exist_ok=True)
@@ -90,11 +93,11 @@ def setup(out, entrypoint="cmd/flow"):
     os.sched_setaffinity(0, {cpu})
     resource.setrlimit(resource.RLIMIT_AS, (8*1024**3, 8*1024**3))
     os.environ["GOMAXPROCS"] = "1"
-    manifest = dict(program=entrypoint, solver_package="internal/flow", solver_modes=METHOD_NAMES,
+    manifest = dict(program=entrypoint, solver_package=package, solver_modes=methods,
         solver_commit=os.getenv("MEASURED_SHA") or os.getenv("GITHUB_SHA"),
         cpu=cpu, kernel=platform.release(), runner_go=subprocess.check_output(
         ["go", "version"], text=True).strip(), binary_build=subprocess.check_output(
-        ["go", "version", "-m", "./flow"], text=True).splitlines(), machine=platform.machine(),
+        ["go", "version", "-m", binary], text=True).splitlines(), machine=platform.machine(),
         model=next(l.split(":",1)[1].strip() for l in Path("/proc/cpuinfo").read_text().splitlines()
                    if l.startswith("model name")), commit=os.getenv("GITHUB_SHA"),
         run=os.getenv("GITHUB_RUN_ID"), attempt=os.getenv("GITHUB_RUN_ATTEMPT"))

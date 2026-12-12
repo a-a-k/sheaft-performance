@@ -1,0 +1,69 @@
+name: Sheaft load comparison
+on:
+  workflow_dispatch:
+    inputs:
+      pilot_run:
+        description: WordPress run with one calibrated pilot per VM
+        required: true
+        default: '48957237964'
+permissions:
+  contents: read
+  actions: read
+env:
+  SHEAFT_REVISION: b4c70253726f53912730269a77d85d5210ec6d41
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: MB3R-Lab/Sheaft
+          ref: ${{ env.SHEAFT_REVISION }}
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with: {go-version-file: upstream/go.mod, cache: false}
+      - name: Compile the extension inside the upstream simulation package
+        run: |
+          bash sheaft/build.sh
+      - uses: actions/upload-artifact@v4
+        with: {name: load-build, path: build/, if-no-files-found: error}
+  paired:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        block: [1,2,3,4,5,6,7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: load-build}
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.pilot_run }}
+          github-token: ${{ github.token }}
+          name: pilot-block-${{ matrix.block }}
+          path: pilot
+      - name: Measure all three methods before reading any control data
+        env:
+          BLOCK: ${{ matrix.block }}
+          PILOT: ${{ inputs.pilot_run }}
+        run: |
+          chmod +x sheaft-load
+          python3 scripts/load_profile.py "$BLOCK" "$PILOT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'load-predictions-${{ matrix.block }}', path: results/, if-no-files-found: error}
+  synthetic:
+    needs: paired
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'load-predictions-*', path: predictions}
+      - run: python3 scripts/load_report.py predictions
+      - uses: actions/upload-artifact@v4
+        with: {name: load-synthetic, path: summary/, if-no-files-found: error}

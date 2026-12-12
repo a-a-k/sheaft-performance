@@ -1,0 +1,59 @@
+//go:build sheaft
+
+// Command sheaft-load is the research extension, built alongside cmd/sheaft.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/MB3R-Lab/Sheaft/internal/flow"
+	"github.com/MB3R-Lab/Sheaft/internal/simulation"
+)
+
+type request struct {
+	flow.Config
+	Model       string `json:"model"`
+	Endpoint    string `json:"endpoint"`
+	Connections int    `json:"connections_per_branch"`
+	QueueWait   int64  `json:"queue_wait_us"`
+}
+
+func run() error {
+	var input request
+	d := json.NewDecoder(os.Stdin)
+	d.DisallowUnknownFields()
+	if err := d.Decode(&input); err != nil {
+		return err
+	}
+	c := input.Config
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	start := time.Now()
+	profile, routes, err := simulation.NewLoadProfile(c, input.Model, input.Endpoint, input.Connections, input.QueueWait)
+	if err != nil {
+		return err
+	}
+	prepared := time.Now()
+	result, err := flow.RunLoad(c, profile)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(struct {
+		flow.Result
+		Mode    string     `json:"method"`
+		Paths   [][]string `json:"sheaft_paths,omitempty"`
+		Prepare float64    `json:"prepare_seconds"`
+		Kernel  float64    `json:"kernel_seconds"`
+	}{result, c.Mode, routes, prepared.Sub(start).Seconds(), time.Since(prepared).Seconds()})
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
