@@ -104,6 +104,11 @@ func run(c Config, load *LoadProfile) (Result, error) {
 			return e.res, fmt.Errorf("unfinished work at node %d", i)
 		}
 	}
+	return e.finish()
+}
+
+func (e *engine) finish() (Result, error) {
+	c := e.c
 	if e.res.ClientOutcomes {
 		if e.res.Offered != e.res.OK+e.res.TimedOut+e.res.Dropped {
 			return e.res, fmt.Errorf("client conservation failed")
@@ -224,14 +229,18 @@ func (e *engine) complete(ev event) {
 	if e.waitCount > 0 {
 		e.refill(w.branch, ev.at)
 	}
-	inWindow := ev.at > e.c.Warm && ev.at <= e.c.Warm+e.c.Duration
+	e.record(ev.at, w)
+}
+
+func (e *engine) record(at int64, w cohort) {
+	inWindow := at > e.c.Warm && at <= e.c.Warm+e.c.Duration
 	if inWindow {
 		e.res.ServiceCompletions += int64(w.n)
 	}
 	if !e.res.ClientOutcomes {
 		return
 	}
-	latency := max(int64(0), ev.at-w.birth)
+	latency := max(int64(0), at-w.birth)
 	if latency > e.c.Deadline {
 		if w.measured {
 			e.res.TimedOut += int64(w.n)

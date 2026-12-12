@@ -1,0 +1,77 @@
+name: Model reduction of repeated branches
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  SHEAFT_REVISION: b4c70253726f53912730269a77d85d5210ec6d41
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: MB3R-Lab/Sheaft
+          ref: ${{ env.SHEAFT_REVISION }}
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with: {go-version-file: upstream/go.mod, cache: false}
+      - name: Check queue semantics and build all paths in one binary
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_*.py' -v
+          bash sheaft/build.sh
+          python3 scripts/branch_cost.py check
+      - uses: actions/upload-artifact@v4
+        with: {name: reduction-build, path: build/, if-no-files-found: error}
+  paired:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        block: [1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: reduction-build}
+      - uses: actions/setup-go@v5
+        with: {go-version: '1.26.2', cache: false}
+      - name: Read only the archived input and pilot data
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BLOCK: ${{ matrix.block }}
+        run: |
+          gh release download run-48970219421-attempt-1 --repo "$GITHUB_REPOSITORY" \
+            -p SHA256SUMS -p "branch-block-$BLOCK.zip" -D archives/48970219421
+          for id in 48957237964 48959883491; do
+            gh release download "run-$id-attempt-1" --repo "$GITHUB_REPOSITORY" \
+              -p SHA256SUMS -p "pilot-block-$BLOCK.zip" -D "archives/$id"
+          done
+      - name: Run paired measurements including preparation and early stopping
+        run: |
+          chmod +x sheaft-load
+          python3 scripts/reduction.py "${{ matrix.block }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'reduction-block-${{ matrix.block }}', path: paired/, if-no-files-found: warn}
+  report:
+    needs: paired
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'reduction-block-*', path: inputs}
+      - name: Compare the timings and recount client outcomes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in 48957237964 48959883491; do
+            gh release download "run-$id-attempt-1" --repo "$GITHUB_REPOSITORY" \
+              -p SHA256SUMS -p 'pilot-block-*.zip' -p 'external-block-*.zip' -D "archives/$id"
+          done
+          python3 scripts/reduction_report.py
+      - uses: actions/upload-artifact@v4
+        with: {name: reduction-summary, path: summary/, if-no-files-found: error}

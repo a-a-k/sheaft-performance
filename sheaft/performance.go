@@ -55,6 +55,27 @@ func LoadRoutes(path, endpoint string) ([][]string, error) {
 	return routes, nil
 }
 
+// CheckRepeatedRoutes rejects resources shared by branches other than the
+// ingress and database. Per-branch parameters come from one common profile.
+func CheckRepeatedRoutes(routes [][]string) error {
+	if len(routes) < 2 || len(routes[0]) != 4 || routes[0][0] == routes[0][3] {
+		return fmt.Errorf("expected multiple branches between ingress and database")
+	}
+	seen := map[string]bool{routes[0][0]: true, routes[0][3]: true}
+	for _, r := range routes {
+		if len(r) != 4 || r[0] != routes[0][0] || r[3] != routes[0][3] {
+			return fmt.Errorf("branch endpoints differ")
+		}
+		for _, id := range r[1:3] {
+			if seen[id] {
+				return fmt.Errorf("cannot reduce shared resource %s", id)
+			}
+			seen[id] = true
+		}
+	}
+	return nil
+}
+
 // ServiceBands integrates the survival law on a grid. The conditional first
 // moment of Gamma(k,theta) above t is mean*Q(k+1,t/theta)/Q(k,t/theta).
 // A completion at that offset can immediately free a slot within the step.

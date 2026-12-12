@@ -141,7 +141,7 @@ def parameters(cal, rate, law, engine):
                          connections_per_branch=32, queue_wait_us=5_000_000), engine)
 
 
-def measure(folder, block, scenario, method, output, *, compact=False):
+def measure(folder, block, scenario, method, output, *, compact=False, reduction=None):
     # The same persistent Python driver starts with unpacked pilot files.
     start = time.perf_counter_ns()
     self_cpu = time.process_time()
@@ -156,6 +156,8 @@ def measure(folder, block, scenario, method, output, *, compact=False):
     if shortcut is None:
         law, engine = ("separate", "grouped") if method == "hybrid" else method.split("/")
         args = parameters(cal, rate, law, engine)
+        if reduction:
+            args["reduction"] = reduction
         if compact:
             args["compact_routes"] = True
         if law == "varying":

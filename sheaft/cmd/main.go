@@ -20,6 +20,7 @@ type request struct {
 	Connections int    `json:"connections_per_branch"`
 	QueueWait   int64  `json:"queue_wait_us"`
 	Compact     bool   `json:"compact_routes,omitempty"`
+	Reduction   string `json:"reduction,omitempty"`
 }
 
 func run() error {
@@ -38,8 +39,25 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	var plan *flow.Reduction
+	if input.Reduction != "" {
+		if c.Mode == "sheaft_des" {
+			if err := simulation.CheckRepeatedRoutes(routes); err != nil {
+				return err
+			}
+		}
+		plan, err = flow.PrepareReduction(c, profile, input.Reduction)
+		if err != nil {
+			return err
+		}
+	}
 	prepared := time.Now()
-	result, err := flow.RunLoad(c, profile)
+	var result flow.Result
+	if plan == nil {
+		result, err = flow.RunLoad(c, profile)
+	} else {
+		result, err = plan.Run()
+	}
 	if err != nil {
 		return err
 	}
@@ -52,12 +70,13 @@ func run() error {
 	}
 	return json.NewEncoder(os.Stdout).Encode(struct {
 		flow.Result
-		Mode     string     `json:"method"`
-		Paths    [][]string `json:"sheaft_paths,omitempty"`
-		Resolved int        `json:"routes_resolved,omitempty"`
-		Prepare  float64    `json:"prepare_seconds"`
-		Kernel   float64    `json:"kernel_seconds"`
-	}{result, c.Mode, routes, count, prepared.Sub(start).Seconds(), kernel})
+		Mode     string          `json:"method"`
+		Paths    [][]string      `json:"sheaft_paths,omitempty"`
+		Resolved int             `json:"routes_resolved,omitempty"`
+		Prepare  float64         `json:"prepare_seconds"`
+		Kernel   float64         `json:"kernel_seconds"`
+		Plan     *flow.Reduction `json:"reduction,omitempty"`
+	}{result, c.Mode, routes, count, prepared.Sub(start).Seconds(), kernel, plan})
 }
 
 func main() {

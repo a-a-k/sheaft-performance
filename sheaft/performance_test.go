@@ -14,6 +14,25 @@ import (
 	"github.com/MB3R-Lab/Sheaft/internal/model"
 )
 
+func TestPerformanceRepeated(t *testing.T) {
+	a := []string{"in", "proxy", "app", "db"}
+	b := []string{"in", "proxy2", "app2", "db"}
+	if err := CheckRepeatedRoutes([][]string{a, b}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range b {
+		bad := append([]string(nil), b...)
+		if i == 0 || i == 3 {
+			bad[i] = "different"
+		} else {
+			bad[i] = a[i]
+		}
+		if CheckRepeatedRoutes([][]string{a, bad}) == nil {
+			t.Fatalf("accepted invalid routes: %v %v", a, bad)
+		}
+	}
+}
+
 func TestPerformanceGraph(t *testing.T) {
 	path := os.Getenv("SHEAFT_LOAD_MODEL")
 	c := flow.Config{Mode: "sheaft", Arrival: "regular", Rate: 27900, Duration: 2000000, Delta: 5000,
