@@ -9,18 +9,22 @@ on:
       source:
         description: ID of completed paired simulation, stand or Optuna workflow
         required: true
+      forecast:
+        description: For an independent search, also recheck this archived WordPress transfer
+        required: false
 permissions:
   contents: read
   actions: read
 env:
   SHEAFT_REVISION: b4c70253726f53912730269a77d85d5210ec6d41
   STAND_ID: ${{ github.event.workflow_run.id || inputs.source }}
+  FORECAST_ID: ${{ inputs.forecast }}
   OPENBLAS_NUM_THREADS: '1'
   GOMAXPROCS: '1'
 jobs:
   compare:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.forecast && 'ubuntu-22.04' || 'ubuntu-24.04' }}
     timeout-minutes: 40
     steps:
       - name: Verify run provenance
@@ -34,6 +38,11 @@ jobs:
             .github/workflows/nine-stand.yml) echo "PROFILE=site" >> "$GITHUB_ENV" ;;
             .github/workflows/nine-fit.yml) echo "PROFILE=transfer" >> "$GITHUB_ENV" ;;
             .github/workflows/nine-pair.yml) echo "PROFILE=pair" >> "$GITHUB_ENV" ;;
+            .github/workflows/nine-search.yml)
+              [[ "$FORECAST_ID" =~ ^[0-9]+$ ]]
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FORECAST_ID" > forecast.json
+              jq -e --arg repo "$GITHUB_REPOSITORY" '.head_repository.full_name==$repo and .head_branch=="main" and .conclusion=="success" and .path==".github/workflows/nine-external.yml"' forecast.json
+              echo "PROFILE=search" >> "$GITHUB_ENV" ;;
             *) exit 1 ;;
           esac
       - uses: actions/checkout@v4
@@ -67,6 +76,16 @@ jobs:
           pattern: nine-${{ env.PROFILE }}-*
           merge-multiple: ${{ env.PROFILE == 'site' }}
           path: recordings
+      - uses: actions/download-artifact@v4
+        if: env.PROFILE == 'search'
+        with:
+          run-id: ${{ env.FORECAST_ID }}
+          github-token: ${{ github.token }}
+          name: nine-predictions
+          path: recordings/forecast
+      - name: Check cancellations against stored SimPy logs without fitting or timing
+        if: env.PROFILE == 'search'
+        run: python scripts/nine_cancellations.py
       - name: Run both locked Optuna laws through Sheaft
         if: env.PROFILE == 'transfer'
         run: python scripts/nine_locked.py

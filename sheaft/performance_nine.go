@@ -22,6 +22,8 @@ type NinePlan struct {
 	Paths  [][]string
 	via    []int
 	target []int
+	// Optional diagnostic hook. Ordinary measurements leave it unset.
+	OnGrant func(t, id int)
 }
 
 // Compile the route table from Sheaft's predicate-checked diagnostic paths.
@@ -148,8 +150,7 @@ func (p *NinePlan) Solve(arrivals, draws []int) ([]NineOutcome, NineResult, erro
 		// At the same millisecond an idle server starts immediately. A busy
 		// server releases its Resource before dispatching its queued work.
 		// Tied releases preserve service-start order.
-		var ready [2]int
-		var priority [2]int
+		var ready, priority, closing [2]int
 		k := 0
 		for b := 0; b < p.Branches; b++ {
 			q := &wp[b]
@@ -158,19 +159,30 @@ func (p *NinePlan) Solve(arrivals, draws []int) ([]NineOutcome, NineResult, erro
 			}
 			for q.head < len(q.wait) {
 				i := q.wait[q.head]
-				if q.active < 0 && arrivals[i]+10 <= t {
+				cancel := arrivals[i] + p.Timeout + 6
+				// When a release and cancellation tie, both were scheduled
+				// two ms earlier. A draw starting during the last two ms
+				// schedules its response after the pending client timeout.
+				cancelFirst := cancel == t && q.free == t && draws[q.order] <= 2
+				if q.active < 0 && arrivals[i]+10 <= t && !cancelFirst {
 					ready[k] = b
 					priority[k] = i
-					if q.free == t {
+					if cancel == t {
+						// The cancellation also wakes the outer AnyOf.
+						priority[k] = i - n
+					} else if q.free == t {
 						priority[k] = n + q.order
 					}
 					k++
 					break
 				}
-				if arrivals[i]+p.Timeout+6 > t {
+				if cancel > t {
 					break
 				}
 				q.head++
+				// The proxy's wait_for_results process observes a queued
+				// cancellation after new admissions in this millisecond.
+				closing[b]++
 				res.Cancelled++
 			}
 		}
@@ -183,6 +195,9 @@ func (p *NinePlan) Solve(arrivals, draws []int) ([]NineOutcome, NineResult, erro
 			q.head++
 			if res.Draws >= len(draws) || draws[res.Draws] < 0 {
 				return nil, res, fmt.Errorf("bad service tape")
+			}
+			if p.OnGrant != nil {
+				p.OnGrant(t, i+1)
 			}
 			// In the original System.process_ the single core stays occupied
 			// while the successful response is traveling back to the client.
@@ -218,7 +233,7 @@ func (p *NinePlan) Solve(arrivals, draws []int) ([]NineOutcome, NineResult, erro
 				app = p.target[proxy]
 			}
 			q := &wp[app]
-			count := len(q.wait) - q.head
+			count := len(q.wait) - q.head + closing[app]
 			if q.active >= 0 {
 				count++
 			}

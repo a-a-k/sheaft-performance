@@ -107,6 +107,16 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if os.Getenv("NINE_TRACE") == "1" {
+		f, err := os.Create(in.Log + ".grants")
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		w := bufio.NewWriter(f)
+		defer w.Flush()
+		plan.OnGrant = func(t, id int) { fmt.Fprintln(w, t, id) }
+	}
 	t1 := time.Now()
 	rows, res, err := plan.Solve(arrivals, service)
 	if err != nil {
