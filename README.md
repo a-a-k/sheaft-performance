@@ -2,7 +2,7 @@
 
 **Этап 1 завершён.** [Результаты воспроизведения Ниневского и проверка прогноза](docs/stage-1-results.md) · [Предлагаемый план второго этапа](docs/stage-2-plan.md)
 
-**Этап 2.** [Парный замер с SimPy и ускорение обработки результатов](docs/stage-2-results.md) · [Итерация 1](https://github.com/a-a-k/sheaft-performance/releases/tag/run-49534351696-attempt-1) · [Итерация 2](https://github.com/a-a-k/sheaft-performance/releases/tag/run-49544034400-attempt-1)
+**Этап 2.** [Сравнение с SimPy, обработка результатов и общие входы для нескольких конфигураций](docs/stage-2-results.md) · [Итерация 1](https://github.com/a-a-k/sheaft-performance/releases/tag/run-49534351696-attempt-1) · [Итерация 2](https://github.com/a-a-k/sheaft-performance/releases/tag/run-49544034400-attempt-1) · [Итерация 3](https://github.com/a-a-k/sheaft-performance/releases/tag/run-49549269564-attempt-1)
 
 ## Повтор эксперимента Ниневского
 
