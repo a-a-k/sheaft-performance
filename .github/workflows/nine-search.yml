@@ -1,12 +1,19 @@
 name: Ninevskiy independent Optuna searches by solver
+run-name: ${{ inputs.optimized && 'Stage 2 adaptive search' || 'Ninevskiy independent Optuna searches by solver' }}
 on:
   workflow_dispatch:
+    inputs:
+      optimized:
+        description: Compare scoring and input reuse in cold independent Optuna studies
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
   SHEAFT_REVISION: b4c70253726f53912730269a77d85d5210ec6d41
   OPENBLAS_NUM_THREADS: '1'
   GOMAXPROCS: '1'
+  NINE_TRACE: '0'
 jobs:
   paired:
     runs-on: ubuntu-24.04
@@ -36,16 +43,28 @@ jobs:
         with: {go-version-file: upstream/go.mod, cache: false}
       - name: Compile original Sheaft CLI and the synchronous load extension
         run: bash sheaft/nine-build.sh
-      - name: Run all four separate studies and transfer each selected law
+      - name: Fetch the original SimPy study for output verification
+        if: inputs.optimized
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download run-48993177671-attempt-1 -R "$GITHUB_REPOSITORY" -p nine-search-summary.zip
+          echo '01442fba418308246f1fccf1ee5d8d94868563727298131df2a9a1ead2e29d6f  nine-search-summary.zip' | sha256sum -c -
+      - name: Fit on one branch and transfer each selected law to two branches
         run: |
           lscpu > host.txt
-          python scripts/nine_search.py
+          if [[ "${{ inputs.optimized }}" == true ]]; then
+            python scripts/nine_optimized.py
+          else
+            python scripts/nine_search.py
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: nine-search-summary
           path: |
             study/validation.json
+            study/verification.json
             study/*/locked.json
             study/*/transfer.json
             environment.txt

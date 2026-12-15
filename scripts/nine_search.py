@@ -10,7 +10,7 @@ import time
 
 import optuna
 
-from nine_pair import SEED, execute, outcomes, write_json
+from nine_pair import InputCache, SEED, execute, outcomes, write_json
 from nine_fit import OPT, PARAMS, PREFIX, selection
 from load_testing_sim.optimization.optimize import extract_optimizable_params, suggest_param
 
@@ -19,10 +19,19 @@ ENGINES = ["original", "sheaft", "direct", "fifo"]
 KEYS = ("degradation_rps", "fail_rps")
 
 
-def search(m):
+def search(m, *, root=None, scoring="twice", reuse=False, seconds=None):
     start = time.perf_counter()
-    root = OUT/m
+    root = OUT/m if root is None else root
     root.mkdir(parents=True)
+    cache = InputCache() if reuse else None
+
+    def predict(tag, n, law):
+        result = execute(root/tag, n, m, SEED, law, scoring=scoring, cache=cache)
+        # Keep verification data out of the fitted model and its JSON payload.
+        if seconds is not None and scoring != "twice":
+            seconds[tag] = result["detail"].pop("seconds")
+        return result
+
     cfg = json.loads((OPT/"settings.json").read_bytes())
     limits = cfg["limits"]
     assert [limits[k] for k in KEYS]==[136,166]
@@ -35,7 +44,7 @@ def search(m):
     def run(t):
         args = {name:suggest_param(t,name,spec) for name,spec in params}
         law = {k:args[PREFIX+k] for k in PARAMS}
-        r = execute(root/str(t.number),1,m,SEED,law)
+        r = predict(str(t.number), 1, law)
         losses = [(r["legacy"][k]-limits[k])**2 for k in KEYS]
         rows.append(dict(result=r,losses=losses))
         print(m,t.number,law,r["legacy"],losses,flush=True)
@@ -45,10 +54,13 @@ def search(m):
     locked = dict(selection(study), front=[t.number for t in study.best_trials],trials=rows)
     write_json(root/"locked.json",locked)
     fit = time.perf_counter()-start
-    two = execute(root/"transfer",2,m,SEED,locked["law"])
+    two = predict("transfer", 2, locked["law"])
     write_json(root/"transfer.json",two)
     cost = time.perf_counter()-start
-    # If trial zero won, the transfer is already exactly the no-search call.
+    # A cached transfer cannot price starting from the known law with cold inputs.
+    if reuse or scoring != "twice":
+        return dict(locked=locked, transfer=two, fit_s=fit, total_s=cost)
+    # Preserve the original uncached comparison for the historical workflow.
     fixed = two if two["law"]==rows[0]["result"]["law"] else execute(root/"known",2,m,SEED)
     return dict(locked=locked, transfer=two, fit_s=fit, total_s=cost, fixed=fixed)
 
