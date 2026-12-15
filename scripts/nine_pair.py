@@ -22,7 +22,7 @@ from stand import write_json
 ROOT = Path("diploma").resolve()
 EXPS = ROOT / "exps/predict_ability"
 sys.path.insert(0, str(ROOT / "simulations"))
-from load_testing_sim.optimization.stats import get_stats
+from load_testing_sim.optimization.stats import get_degradation_level, get_fail_level, get_stats
 
 SEED = 20261211
 LIMIT = 1_200_000
@@ -114,7 +114,17 @@ def simpy(folder, n, seed, taped=False):
     write_json(folder/"native.json", dict(simulation_including_user_log=time.perf_counter()-stamp))
 
 
-def execute(folder, n, engine, seed, law=None, actual=None, horizon=LIMIT):
+def levels(bins):
+    counts, means, failures = [], [], []
+    for total, ok, elapsed in bins:
+        counts.append(total)
+        means.append(elapsed//ok if ok else (10**10 if total else 0))
+        failures.append((total-ok)/total if total else 0)
+    return dict(degradation_rps=get_degradation_level(counts, means, 1000),
+                fail_rps=get_fail_level(counts, failures, .10))
+
+
+def execute(folder, n, engine, seed, law=None, actual=None, horizon=LIMIT, scoring="twice"):
     folder.mkdir(parents=True, exist_ok=True)
     start = time.perf_counter()
     cfg = config(n)
@@ -141,6 +151,10 @@ def execute(folder, n, engine, seed, law=None, actual=None, horizon=LIMIT):
     req = dict(Branches=n, Horizon=horizon, Gate=20, Connections=1024, Timeout=10000,
                Engine=engine, Model=str(folder/"model.json"), Starts=str(folder/"starts.bin"),
                Service=str(folder/"service.bin"), Log=str(log))
+    if scoring != "twice":
+        if engine in ("original", "simpy"):
+            raise ValueError("inline scoring requires the Go solver")
+        req["Scoring"] = scoring
     cmd = ([sys.executable, __file__, engine, str(n), str(seed), str(folder)]
            if engine in ("simpy","original") else [BINARY])
     ready = time.perf_counter()
@@ -153,9 +167,15 @@ def execute(folder, n, engine, seed, law=None, actual=None, horizon=LIMIT):
               else json.loads(result.stdout))
     if engine == "sheaft":
         assert detail["paths"] == [["haproxy", f"nginx{i}", f"wp{i}"] for i in range(1,n+1)]
-    # Use the original get_stats implementation on every request log.
-    legacy = get_stats(str(log), 1000, 10)
-    diagnostic = inspect_start_order(log)
+    if scoring == "twice":
+        legacy = get_stats(str(log), 1000, 10)
+        diagnostic = inspect_start_order(log)
+    else:
+        bins = detail["seconds"]
+        legacy = levels(bins["Legacy"])
+        diagnostic = dict(requests=sum(b[0] for b in bins["ByStart"]),
+                          starts_before_running_max_second=bins["Late"],
+                          by_start_second=levels(bins["ByStart"]))
     write_json(folder/"thresholds.json", dict(legacy=legacy, **diagnostic))
     done = time.perf_counter()
     cpu_u, cpu_s, rss = map(float,(folder/"usage").read_text().split()) if timer else (None,None,None)

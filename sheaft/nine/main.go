@@ -88,7 +88,7 @@ func run() error {
 	t0 := time.Now()
 	var in struct {
 		simulation.NineProfile
-		Starts, Service, Log string
+		Starts, Service, Log, Scoring string
 	}
 	d := json.NewDecoder(os.Stdin)
 	d.DisallowUnknownFields()
@@ -123,12 +123,33 @@ func run() error {
 		return err
 	}
 	t2 := time.Now()
-	if err := write(in.Log, arrivals[:res.Started], rows); err != nil {
-		return err
+	if in.Scoring != "summary" {
+		if err := write(in.Log, arrivals[:res.Started], rows); err != nil {
+			return err
+		}
 	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]any{
-		"counts": res, "paths": plan.Paths, "prepare": t1.Sub(t0).Seconds(), "kernel": t2.Sub(t1).Seconds(), "write": time.Since(t2).Seconds(),
-	})
+	t3 := time.Now()
+	detail := map[string]any{
+		"counts": res, "paths": plan.Paths, "prepare": t1.Sub(t0).Seconds(), "kernel": t2.Sub(t1).Seconds(), "write": t3.Sub(t2).Seconds(),
+	}
+	if in.Scoring != "" {
+		s := newSeconds()
+		switch in.Scoring {
+		case "once":
+			if err := s.readLog(in.Log); err != nil {
+				return err
+			}
+		case "memory", "summary":
+			for _, r := range rows {
+				s.add(r.Start, r.End, r.OK)
+			}
+		default:
+			return fmt.Errorf("unknown scoring mode %q", in.Scoring)
+		}
+		detail["seconds"] = s
+		detail["aggregate_s"] = time.Since(t3).Seconds()
+	}
+	return json.NewEncoder(os.Stdout).Encode(detail)
 }
 func main() {
 	if err := run(); err != nil {

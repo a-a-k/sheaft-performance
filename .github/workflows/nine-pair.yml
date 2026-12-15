@@ -1,5 +1,5 @@
 name: Ninevskiy paired SimPy and Sheaft
-run-name: ${{ inputs.quick && 'Stage 2 single block with inline verification' || 'Ninevskiy paired SimPy and Sheaft' }}
+run-name: ${{ inputs.scoring && 'Stage 2 reporting cost' || inputs.quick && 'Stage 2 single block with inline verification' || 'Ninevskiy paired SimPy and Sheaft' }}
 on:
   workflow_dispatch:
     inputs:
@@ -16,6 +16,10 @@ on:
         description: One two-branch block, seed 20261211, verify against the published reference (overrides repeat)
         type: boolean
         default: false
+      scoring:
+        description: Compare scoring from disk and memory on the same two branches (overrides quick and repeat)
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
@@ -30,8 +34,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicas: ${{ fromJSON(inputs.quick && '[2]' || '[1,2]') }}
-        seed: ${{ fromJSON(inputs.repeat && !inputs.quick && '[20261211,20261212,20261213]' || '[20261211]') }}
+        replicas: ${{ fromJSON((inputs.quick || inputs.scoring) && '[2]' || '[1,2]') }}
+        seed: ${{ fromJSON(inputs.repeat && !inputs.quick && !inputs.scoring && '[20261211,20261212,20261213]' || '[20261211]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -60,7 +64,9 @@ jobs:
       - name: Replay original code and score both clocks for all solvers
         run: |
           (lscpu || cat /proc/cpuinfo) > host.txt
-          if [[ "${{ inputs.quick }}" == true ]]; then
+          if [[ "${{ inputs.scoring }}" == true ]]; then
+            python scripts/nine_scoring.py
+          elif [[ "${{ inputs.quick }}" == true ]]; then
             python scripts/nine_block.py
           else
             python scripts/nine_pair.py ${{ matrix.replicas }} ${{ matrix.seed }}
