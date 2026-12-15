@@ -123,7 +123,7 @@ func run() error {
 		return err
 	}
 	t2 := time.Now()
-	if in.Scoring != "summary" {
+	if in.Scoring != "summary" && in.Scoring != "clients" {
 		if err := write(in.Log, arrivals[:res.Started], rows); err != nil {
 			return err
 		}
@@ -139,9 +139,16 @@ func run() error {
 			if err := s.readLog(in.Log); err != nil {
 				return err
 			}
-		case "memory", "summary":
+		case "memory", "summary", "clients":
+			var successes [][2]int
 			for _, r := range rows {
 				s.add(r.Start, r.End, r.OK)
+				if in.Scoring == "clients" && r.OK {
+					successes = append(successes, [2]int{r.ID, r.End - r.Start})
+				}
+			}
+			if in.Scoring == "clients" {
+				detail["successes"] = successes
 			}
 		default:
 			return fmt.Errorf("unknown scoring mode %q", in.Scoring)

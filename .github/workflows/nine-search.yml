@@ -1,10 +1,14 @@
 name: Ninevskiy independent Optuna searches by solver
-run-name: ${{ inputs.optimized && 'Stage 2 adaptive search' || 'Ninevskiy independent Optuna searches by solver' }}
+run-name: ${{ inputs.telemetry && 'Stage 2 telemetry transfer' || inputs.optimized && 'Stage 2 adaptive search' || 'Ninevskiy independent Optuna searches by solver' }}
 on:
   workflow_dispatch:
     inputs:
       optimized:
         description: Compare scoring and input reuse in cold independent Optuna studies
+        type: boolean
+        default: false
+      telemetry:
+        description: Predict two WordPress branches from one pilot, with and without search
         type: boolean
         default: false
 permissions:
@@ -14,6 +18,7 @@ env:
   OPENBLAS_NUM_THREADS: '1'
   GOMAXPROCS: '1'
   NINE_TRACE: '0'
+  STAND_ID: '48993528269'
 jobs:
   paired:
     runs-on: ubuntu-24.04
@@ -44,13 +49,14 @@ jobs:
       - name: Compile original Sheaft CLI and the synchronous load extension
         run: bash sheaft/nine-build.sh
       - name: Fetch the original SimPy study for output verification
-        if: inputs.optimized
+        if: inputs.optimized && !inputs.telemetry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download run-48993177671-attempt-1 -R "$GITHUB_REPOSITORY" -p nine-search-summary.zip
           echo '01442fba418308246f1fccf1ee5d8d94868563727298131df2a9a1ead2e29d6f  nine-search-summary.zip' | sha256sum -c -
       - name: Fit on one branch and transfer each selected law to two branches
+        if: ${{ !inputs.telemetry }}
         run: |
           lscpu > host.txt
           if [[ "${{ inputs.optimized }}" == true ]]; then
@@ -59,7 +65,7 @@ jobs:
             python scripts/nine_search.py
           fi
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && !inputs.telemetry
         with:
           name: nine-search-summary
           path: |
@@ -72,8 +78,44 @@ jobs:
             build/*.txt
             build/SHA256SUMS
       - uses: actions/upload-artifact@v4
-        if: success()
+        if: success() && !inputs.telemetry
         with:
           name: nine-search-logs
           compression-level: 0
           path: study/*/*/*.log.gz
+      - name: Predict using the pilot and the published injection plan only
+        if: inputs.telemetry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          lscpu > host.txt
+          gh release download "run-$STAND_ID-attempt-1" -R "$GITHUB_REPOSITORY" -p nine-site-1.zip
+          echo 'ae990ba77b1e0aa09082bb5fdc6f01714b97b9563274477915a002bfa3b266d0  nine-site-1.zip' | sha256sum -c -
+          unzip -q nine-site-1.zip -d recordings
+          python scripts/nine_telemetry.py prepare
+      - uses: actions/upload-artifact@v4
+        if: inputs.telemetry
+        with:
+          name: nine-telemetry-predictions
+          if-no-files-found: error
+          path: |
+            external/forecasts.json
+            environment.txt
+            host.txt
+            build/*.txt
+            build/SHA256SUMS
+      - name: Reveal the two-branch recording and score the published predictions
+        if: inputs.telemetry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "run-$STAND_ID-attempt-1" -R "$GITHUB_REPOSITORY" -p nine-site-2.zip
+          echo '0d409ac2a6956be8fe2b702e23ce4aaffa2a7067c72de1840d2e2c445ecfa174  nine-site-2.zip' | sha256sum -c -
+          unzip -q nine-site-2.zip -d recordings
+          python scripts/nine_telemetry.py score
+      - uses: actions/upload-artifact@v4
+        if: inputs.telemetry
+        with:
+          name: nine-telemetry-validation
+          if-no-files-found: error
+          path: external/validation.json

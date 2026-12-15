@@ -68,15 +68,19 @@ def observed(n):
                 **inspect_start_order(log), **metrics(events))
 
 
-def calibrate(pilot, source, horizon):
+def initial_mean(reference):
+    # A free PHP branch has service plus two ms of response transmission.
+    return int(np.clip(round(1000/max(1,reference["fail_rps"]*.9)-2),1,100))
+
+
+def calibrate(pilot, source, horizon, *, scoring="twice", early=False):
     reference = pilot[CLOCK]
     if any(reference[k]>=10**10 for k in KEYS):
         raise ValueError("pilot never crossed one of the thresholds")
     start = time.perf_counter()
     study = optuna.create_study(directions=["minimize","minimize"],
                                sampler=optuna.samplers.TPESampler(seed=SEED,n_startup_trials=5))
-    # A free PHP branch has service plus two ms of response transmission.
-    guess = int(np.clip(round(1000/max(1,reference["fail_rps"]*.9)-2),1,100))
+    guess = initial_mean(reference)
     for mean in [6,guess,max(1,guess-2),min(100,guess+2)]:
         study.enqueue_trial(dict(mean_time=mean,std_dev=5,dist_type="gamma"))
     trials = []
@@ -84,12 +88,16 @@ def calibrate(pilot, source, horizon):
     def cost(trial):
         law = dict(mean_time=trial.suggest_int("mean_time",1,100),std_dev=trial.suggest_int("std_dev",1,30),
                    dist_type=trial.suggest_categorical("dist_type",["gamma","lognorm","weibull"]))
-        result = execute(Path("search"),1,"fifo",SEED,law,source,horizon)
+        result = execute(Path("search"),1,"fifo",SEED,law,source,horizon,scoring=scoring)
+        if scoring == "summary":
+            result["detail"].pop("seconds")
         losses = [(result[CLOCK][k]-reference[k])**2 for k in KEYS]
         trials.append(dict(number=trial.number, result=result, losses=losses))
+        if early and all(abs(result[CLOCK][k]-reference[k]) <= .1*reference[k] for k in KEYS):
+            study.stop()
         return losses
 
-    study.optimize(cost,n_trials=16)
+    study.optimize(cost,n_trials=4 if early else 16)
     best = min(study.best_trials,key=lambda t:(sum(t.values),max(t.values),t.number))
     chosen = dict(number=best.number,law=best.params,fit_s=time.perf_counter()-start,
                   pilot=pilot,trials=trials,front=[t.number for t in study.best_trials])
