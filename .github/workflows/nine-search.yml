@@ -91,7 +91,7 @@ jobs:
           lscpu > host.txt
           gh release download "run-$STAND_ID-attempt-1" -R "$GITHUB_REPOSITORY" -p nine-site-1.zip
           echo 'ae990ba77b1e0aa09082bb5fdc6f01714b97b9563274477915a002bfa3b266d0  nine-site-1.zip' | sha256sum -c -
-          unzip -q nine-site-1.zip -d recordings
+          unzip -q nine-site-1.zip '1/*' -d recordings
           python scripts/nine_telemetry.py prepare
       - uses: actions/upload-artifact@v4
         if: inputs.telemetry
@@ -111,7 +111,7 @@ jobs:
         run: |
           gh release download "run-$STAND_ID-attempt-1" -R "$GITHUB_REPOSITORY" -p nine-site-2.zip
           echo '0d409ac2a6956be8fe2b702e23ce4aaffa2a7067c72de1840d2e2c445ecfa174  nine-site-2.zip' | sha256sum -c -
-          unzip -q nine-site-2.zip -d recordings
+          unzip -q nine-site-2.zip '2/*' -d recordings
           python scripts/nine_telemetry.py score
       - uses: actions/upload-artifact@v4
         if: inputs.telemetry
