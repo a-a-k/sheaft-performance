@@ -2,7 +2,7 @@
 
 **Этап 1 завершён.** [Результаты воспроизведения Ниневского и проверка прогноза](docs/stage-1-results.md) · [Предлагаемый план второго этапа](docs/stage-2-plan.md)
 
-**Этап 2.** [Измерения и результаты четырёх итераций](docs/stage-2-results.md) · [Сравнение с SimPy](https://github.com/a-a-k/sheaft-performance/releases/tag/run-49534351696-attempt-1) · [Обработка журналов](https://github.com/a-a-k/sheaft-performance/releases/tag/run-49544034400-attempt-1) · [Общие входы](https://github.com/a-a-k/sheaft-performance/releases/tag/run-49549269564-attempt-1) · [Полный цикл Optuna](https://github.com/a-a-k/sheaft-performance/releases/tag/run-49555717674-attempt-1)
+**Этап 2.** [Измерения и результаты пяти итераций](docs/stage-2-results.md) · [Сравнение с SimPy](https://github.com/a-a-k/sheaft-performance/releases/tag/run-49534351696-attempt-1) · [Обработка журналов](https://github.com/a-a-k/sheaft-performance/releases/tag/run-49544034400-attempt-1) · [Общие входы](https://github.com/a-a-k/sheaft-performance/releases/tag/run-49549269564-attempt-1) · [Полный цикл Optuna](https://github.com/a-a-k/sheaft-performance/releases/tag/run-49555717674-attempt-1) · [Прогноз по телеметрии WordPress](https://github.com/a-a-k/sheaft-performance/releases/tag/run-49562208356-attempt-1)
 
 ## Повтор эксперимента Ниневского
 
