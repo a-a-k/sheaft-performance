@@ -23,7 +23,7 @@ env:
   GOMAXPROCS: '1'
 jobs:
   compare:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.display_title != 'Stage 2 single block with inline verification')
     runs-on: ${{ inputs.forecast && 'ubuntu-22.04' || 'ubuntu-24.04' }}
     timeout-minutes: 40
     steps:

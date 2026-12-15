@@ -1,4 +1,5 @@
 name: Ninevskiy paired SimPy and Sheaft
+run-name: ${{ inputs.quick && 'Stage 2 single block with inline verification' || 'Ninevskiy paired SimPy and Sheaft' }}
 on:
   workflow_dispatch:
     inputs:
@@ -11,12 +12,17 @@ on:
         description: Run all three seeds
         type: boolean
         default: true
+      quick:
+        description: One two-branch block, seed 20261211, verify against the published reference (overrides repeat)
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
   SHEAFT_REVISION: b4c70253726f53912730269a77d85d5210ec6d41
   OPENBLAS_NUM_THREADS: '1'
   GOMAXPROCS: '1'
+  NINE_TRACE: '0'
 jobs:
   comparison:
     runs-on: ${{ inputs.runner }}
@@ -24,8 +30,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicas: [1,2]
-        seed: ${{ fromJSON(inputs.repeat && '[20261211,20261212,20261213]' || '[20261211]') }}
+        replicas: ${{ fromJSON(inputs.quick && '[2]' || '[1,2]') }}
+        seed: ${{ fromJSON(inputs.repeat && !inputs.quick && '[20261211,20261212,20261213]' || '[20261211]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -54,7 +60,11 @@ jobs:
       - name: Replay original code and score both clocks for all solvers
         run: |
           (lscpu || cat /proc/cpuinfo) > host.txt
-          python scripts/nine_pair.py ${{ matrix.replicas }} ${{ matrix.seed }}
+          if [[ "${{ inputs.quick }}" == true ]]; then
+            python scripts/nine_block.py
+          else
+            python scripts/nine_pair.py ${{ matrix.replicas }} ${{ matrix.seed }}
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
