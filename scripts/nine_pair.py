@@ -124,7 +124,35 @@ def levels(bins):
                 fail_rps=get_fail_level(counts, failures, .10))
 
 
-def execute(folder, n, engine, seed, law=None, actual=None, horizon=LIMIT, scoring="twice"):
+class InputCache:
+    """Share only immutable, generated inputs within a single experiment."""
+
+    def __init__(self, share_service=True):
+        self.share_service = share_service
+        self.starts = {}
+        self.draws = {}
+
+    def prepare(self, folder, seed, law):
+        # requests() has a single fixed ramp. A trace from a real host is
+        # never eligible. Duration draws are indexed by service start order.
+        if seed not in self.starts:
+            starts = requests(seed)
+            path = folder/f"starts-{seed}.bin"
+            starts.tofile(path)
+            self.starts[seed] = path, len(starts)
+        path, size = self.starts[seed]
+        key = (seed, size, law["dist_type"], law["mean_time"], law["std_dev"])
+        if key not in self.draws:
+            draws = folder/f"service-{seed}-{len(self.draws)}.bin"
+            service(seed, law, size).tofile(draws)
+            if self.share_service:
+                self.draws[key] = draws
+        else:
+            draws = self.draws[key]
+        return path, draws
+
+
+def execute(folder, n, engine, seed, law=None, actual=None, horizon=LIMIT, scoring="twice", cache=None):
     folder.mkdir(parents=True, exist_ok=True)
     start = time.perf_counter()
     cfg = config(n)
@@ -138,19 +166,24 @@ def execute(folder, n, engine, seed, law=None, actual=None, horizon=LIMIT, scori
             raise ValueError("custom arrival times require the controlled source")
         cfg["request_settings"].update(step_time=horizon, new_users_per_step=[1])
     write_json(folder/"settings.json", cfg)
-    if engine != "original":
+    starts, draws = folder/"starts.bin", folder/"service.bin"
+    if cache is not None:
+        if actual is not None or horizon != LIMIT or engine not in ("direct", "sheaft", "fifo"):
+            raise ValueError("input sharing requires the fixed synthetic ramp and the Go solver")
+        starts, draws = cache.prepare(folder, seed, law)
+    elif engine != "original":
         if actual is None:
             arrivals = requests(seed)
         else:
             arrivals = np.fromfile(actual, dtype="<u4")
-        arrivals.tofile(folder/"starts.bin")
-        service(seed, law, len(arrivals)).tofile(folder/"service.bin")
+        arrivals.tofile(starts)
+        service(seed, law, len(arrivals)).tofile(draws)
     if engine == "sheaft":
         graph(n, folder/"model.json")
     log = folder/"simulation.log"
     req = dict(Branches=n, Horizon=horizon, Gate=20, Connections=1024, Timeout=10000,
-               Engine=engine, Model=str(folder/"model.json"), Starts=str(folder/"starts.bin"),
-               Service=str(folder/"service.bin"), Log=str(log))
+               Engine=engine, Model=str(folder/"model.json"), Starts=str(starts),
+               Service=str(draws), Log=str(log))
     if scoring != "twice":
         if engine in ("original", "simpy"):
             raise ValueError("inline scoring requires the Go solver")
@@ -178,6 +211,8 @@ def execute(folder, n, engine, seed, law=None, actual=None, horizon=LIMIT, scori
                           by_start_second=levels(bins["ByStart"]))
     write_json(folder/"thresholds.json", dict(legacy=legacy, **diagnostic))
     done = time.perf_counter()
+    if cache is not None:
+        detail["sources"] = dict(starts=str(starts), service=str(draws))
     cpu_u, cpu_s, rss = map(float,(folder/"usage").read_text().split()) if timer else (None,None,None)
     return dict(method=engine, branches=n, seed=seed, law=law, legacy=legacy, **diagnostic,
                 input_s=ready-start, call_s=returned-ready, score_s=done-returned, wall_s=done-start,

@@ -22,7 +22,7 @@ def digest(path):
         return hashlib.file_digest(src, "sha256").hexdigest()
 
 
-def reference(path):
+def reference(path, expected_sha=REFERENCE):
     """Independently reconstruct both second series from an exact SimPy trace."""
     events = []
     sha = hashlib.sha256()
@@ -33,7 +33,7 @@ def reference(path):
                 cols = line.split(b"\t")
                 start = int(cols[4])
                 events.append((start//1000, int(cols[5])-start, cols[6]==b"OK"))
-    assert sha.hexdigest() == REFERENCE
+    assert sha.hexdigest() == expected_sha
     size = max(t for t, _, _ in events)+1
     legacy = [[0, 0, 0] for _ in range(size)]
     by_start = [[0, 0, 0] for _ in range(size)]
